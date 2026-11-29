@@ -1,0 +1,325 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme='soft-light'] {
+  --soft-page: #EFF3F0;
+  --soft-main: #F7F9F8;
+  --soft-card: #FFFFFF;
+  --soft-card-border: transparent;
+  --soft-rule: #E6ECE8;
+  --soft-input-border: #D5E3DA;
+  --soft-ink: #101B15;
+  --soft-muted: #5C6B63;
+  --soft-primary: #14502F;
+  --soft-primary-mid: #2C8A5B;
+  --soft-mint: #8ED1AE;
+  --soft-pale: #E7F1EB;
+  --soft-cell-empty: #F4F7F5;
+  --soft-success-bg: #E3F3E9;
+  --soft-success-ink: #196A3F;
+  --soft-warn-bg: #FBEBCB;
+  --soft-warn-ink: #8C5F08;
+  --soft-danger-ink: #B3402F;
+  --soft-swatch-bg: #EAF2ED;
+  --soft-swatch-stroke: rgba(16, 27, 21, 0.52);
+  --soft-hatch-bar-bg: #EAF2ED;
+  --soft-hatch-bar-line: rgba(20, 80, 47, 0.45);
+}
+
+[data-theme='soft-dark'] {
+  --soft-page: #08170F;
+  --soft-main: #0E2318;
+  --soft-card: #132D20;
+  --soft-card-border: #204531;
+  --soft-rule: #214532;
+  --soft-input-border: #2B5940;
+  --soft-ink: #EFF5F1;
+  --soft-muted: #A6BEB0;
+  --soft-primary: #2C8A5B;
+  --soft-primary-mid: #3DA370;
+  --soft-mint: #8ED1AE;
+  --soft-pale: #193B29;
+  --soft-cell-empty: #F4F7F5;
+  --soft-success-bg: #1B432E;
+  --soft-success-ink: #9DE8BE;
+  --soft-warn-bg: #3D2F13;
+  --soft-warn-ink: #F9D98C;
+  --soft-danger-ink: #F59A8B;
+  --soft-swatch-bg: #1B3E2B;
+  --soft-swatch-stroke: rgba(239, 245, 241, 0.72);
+  --soft-hatch-bar-bg: #1A3C2A;
+  --soft-hatch-bar-line: rgba(142, 209, 174, 0.45);
+}
+
+@layer base {
+  body {
+    margin: 0;
+    font-family: 'Plus Jakarta Sans', 'Noto Sans Ethiopic', sans-serif;
+    font-size: 14px;
+    background-color: var(--soft-page);
+    color: var(--soft-ink);
+  }
+
+  h1, h2, h3, .soft-heading {
+    font-family: 'Plus Jakarta Sans', 'Noto Sans Ethiopic', sans-serif;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible,
+  input:focus-visible {
+    outline: 2px solid #14502F;
+    outline-offset: 2px;
+  }
+}
+
+.soft-shell {
+  background-color: var(--soft-page);
+  color: var(--soft-ink);
+}
+
+.soft-main {
+  background-color: var(--soft-main);
+  border-radius: 28px;
+}
+
+.soft-card {
+  background-color: var(--soft-card);
+  border: 1px solid var(--soft-card-border);
+  border-radius: 22px;
+}
+
+.soft-highlight-card {
+  background: linear-gradient(135deg, #14502F, #2C8A5B);
+  color: #FFFFFF;
+  border-radius: 22px;
+}
+
+.soft-dark-feature {
+  background-color: #14502F;
+  background-image:
+    repeating-radial-gradient(
+      circle at 85% 130%,
+      rgba(255, 255, 255, 0.07) 0 2px,
+      transparent 2px 15px
+    ),
+    linear-gradient(150deg, #0F4A2C, #14502F);
+  color: #FFFFFF;
+  border-radius: 22px;
+}
+
+.soft-promo-card {
+  background: linear-gradient(150deg, #0F4A2C, #2C8A5B);
+  color: #FFFFFF;
+  border-radius: 18px;
+}
+
+.soft-btn-primary {
+  background-color: #14502F;
+  color: #FFFFFF;
+  border: 0;
+  border-radius: 999px;
+  font-weight: 700;
+  transition: filter 120ms ease;
+}
+
+.soft-btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.soft-btn-outline {
+  background-color: var(--soft-card);
+  color: var(--soft-ink);
+  border: 1.5px solid #14502F;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+[data-theme='soft-dark'] .soft-btn-outline {
+  border-color: #8ED1AE;
+  color: #EFF5F1;
+}
+
+.soft-input {
+  background-color: var(--soft-card);
+  color: var(--soft-ink);
+  border: 1px solid var(--soft-input-border);
+  border-radius: 12px;
+}
+
+.soft-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px #14502F;
+  border-color: #14502F;
+}
+
+.soft-inline-input {
+  background: transparent;
+  color: var(--soft-ink);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 3px 6px;
+}
+
+.soft-inline-input:hover {
+  border-color: var(--soft-input-border);
+}
+
+.soft-inline-input:focus {
+  outline: none;
+  background-color: var(--soft-card);
+  border-color: #14502F;
+  box-shadow: 0 0 0 2px #14502F;
+}
+
+.soft-hatch-bar {
+  background-color: var(--soft-hatch-bar-bg);
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--soft-hatch-bar-line) 0 1.5px,
+    transparent 1.5px 6px
+  );
+}
+
+/* Distinct monochrome-readable room-type hatches */
+.hatch-swatch {
+  display: inline-block;
+  width: 30px;
+  height: 16px;
+  border-radius: 5px;
+  background-color: var(--soft-swatch-bg);
+  border: 1px solid var(--soft-input-border);
+  flex-shrink: 0;
+}
+
+.hatch-swatch-sheet {
+  display: inline-block;
+  width: 26px;
+  height: 14px;
+  border: 1px solid #16202E;
+  flex-shrink: 0;
+}
+
+.hatch-drawing {
+  background-image:
+    repeating-linear-gradient(45deg, var(--soft-swatch-stroke) 0 1.4px, transparent 1.4px 5.5px),
+    repeating-linear-gradient(-45deg, var(--soft-swatch-stroke) 0 1.4px, transparent 1.4px 5.5px);
+}
+
+.hatch-workshop {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--soft-swatch-stroke) 0 1.6px,
+    transparent 1.6px 5.5px
+  );
+}
+
+.hatch-computer {
+  background-image: radial-gradient(circle, var(--soft-swatch-stroke) 1.35px, transparent 1.65px);
+  background-size: 6px 6px;
+}
+
+.hatch-cell-drawing {
+  background-image:
+    repeating-linear-gradient(45deg, rgba(16, 27, 21, 0.17) 0 1.2px, transparent 1.2px 6.5px),
+    repeating-linear-gradient(-45deg, rgba(16, 27, 21, 0.17) 0 1.2px, transparent 1.2px 6.5px);
+}
+
+.hatch-cell-workshop {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(16, 27, 21, 0.17) 0 1.3px,
+    transparent 1.3px 6px
+  );
+}
+
+.hatch-cell-computer {
+  background-image: radial-gradient(circle, rgba(20, 80, 47, 0.22) 1.1px, transparent 1.4px);
+  background-size: 7px 7px;
+}
+
+/* Dedicated A4 Landscape Printable Timetable Stylesheet */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #16202E !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-sheet {
+    page-break-after: always;
+    break-after: page;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #16202E !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+
+  .print-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-timetable {
+    width: 100% !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+    font-family: 'Barlow Semi Condensed', 'Noto Sans Ethiopic', sans-serif !important;
+  }
+
+  .print-timetable thead {
+    display: table-header-group !important;
+  }
+
+  .print-timetable th,
+  .print-timetable td {
+    border: 1px solid #16202E !important;
+    font-size: 8.5pt !important;
+    padding: 4px 5px !important;
+    vertical-align: middle !important;
+    overflow: hidden !important;
+    word-break: break-word !important;
+  }
+
+  .print-timetable tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
