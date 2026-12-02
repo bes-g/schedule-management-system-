@@ -1,6 +1,10 @@
 # University Class Scheduling & Resource Optimization System (`class-scheduler-v2`)
 
-A modern, clash-free timetable optimization and A4-printable scheduling system for Engineering departments.
+Clash-free timetable optimization and A4-printable scheduling for an engineering department. Version **2.0.0**.
+
+The full repository write-up — current stage, architecture, API, seed data, solver rules, and known gaps — is in the [root README](../README.md). This file is the quick start for this folder.
+
+**Current stage:** the admin workspace, CP-SAT generator, Excel import, public portal, print, and PDF export run locally for a single admin on SQLite. The public portal is empty until a schedule is published (the imported 2019/2020 reference stays a draft). Only three teachers are seeded; other sessions are `TBA` until you assign instructors. Change the default password `admin123` and `SCHEDULER_SECRET_KEY` before exposing the server beyond this machine.
 
 ## Stack & Architecture
 
