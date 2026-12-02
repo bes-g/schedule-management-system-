@@ -26,7 +26,7 @@ What is still open:
 - **Search and the bell are local UI.** The top bar filters rooms, courses, and teachers already loaded in the browser. It is not a server search, and there is no notification backend.
 - **`PlaceholderPage` is unused.** Every sidebar destination (dashboard, rooms, courses, teachers, sections, generate, schedules, settings) is a real page.
 - **Frontend checks are narrow.** Login attempt logic has a Node test (`frontend/tests/LoginPage.test.mjs`). There is no `npm test` script and no browser end-to-end suite. Backend coverage is the pytest suite under `backend/tests`.
-- **Repository hygiene.** There is no `.gitignore`. The git history currently tracks `__pycache__`, `frontend/node_modules`, `frontend/dist`, `backend/data/scheduler.db`, and the entire frozen `schedule/` tree (Python 3.9 runtime, DLLs, and `schedule.exe`). A fresh clone is large for that reason.
+- **Repository hygiene.** `.gitignore` keeps Python caches, virtualenvs, `node_modules`, frontend `dist`, local SQLite databases, and the frozen `schedule/` build out of Git. Those paths were already committed once, so they remain in older history until that history is rewritten. The files are still on disk.
 - **No CI** is configured in this repository.
 
 ## Repository layout
@@ -278,10 +278,9 @@ Deleting `scheduler.db` and restarting recreates the schema and runs the seed ag
 
 These are the gaps that matter if the tool leaves a single workstation:
 
-1. Add a `.gitignore` and stop tracking `node_modules`, `__pycache__`, virtualenvs, `dist`, local `scheduler.db`, and the frozen `schedule/` binaries.
-2. Introduce schema migrations before the next model change.
-3. Require a non-default `SCHEDULER_SECRET_KEY` and a changed admin password when `HOST` is not loopback.
-4. Assign the remaining teachers (or block generation while required courses are still `TBA`).
-5. Finish the Amharic catalog behind the existing `am` locale, or remove the unused locale until translations exist.
-6. Add a frontend test script and a smoke path for generate → publish → public portal.
-7. Raise or expose the solver time limit in the Generate form when the full year-and-stream model stops returning `OPTIMAL` inside 5 seconds.
+1. Introduce schema migrations before the next model change.
+2. Require a non-default `SCHEDULER_SECRET_KEY` and a changed admin password when `HOST` is not loopback.
+3. Assign the remaining teachers (or block generation while required courses are still `TBA`).
+4. Finish the Amharic catalog behind the existing `am` locale, or remove the unused locale until translations exist.
+5. Add a frontend test script and a smoke path for generate → publish → public portal.
+6. Raise or expose the solver time limit in the Generate form when the full year-and-stream model stops returning `OPTIMAL` inside 5 seconds.
