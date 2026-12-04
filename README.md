@@ -2,7 +2,7 @@
 
 A departmental class scheduler for an engineering faculty. An admin maintains rooms, curriculum, teachers, and sections, then generates a clash-free weekly timetable. Students and staff can open the published timetable without logging in, print it on A4 landscape, or download a PDF.
 
-The application you run is **Class Scheduler v2** (`class-scheduler-v2`), version **2.0.0**. The sibling `schedule/` folder is a frozen Windows build of an earlier scheduler and is not part of the v2 runtime.
+This is one application, version **2.0.0**. `backend` is the FastAPI server. `frontend` is the React app.
 
 ## Current stage
 
@@ -14,7 +14,7 @@ What is in place today:
 - The 2019/2020 Semester 2 timetable in `backend/data/2019-2.json` is imported as a **draft reference** schedule (`solver_status = LEGACY_IMPORT`). It is not published, so the public portal stays empty until an admin publishes a schedule.
 - Generating Semester 2 with the seeded data produces a clash-free timetable (tests require more than 30 placed sessions). Year 1 general courses such as `Math1042` are combined across sections when the headcount fits a room (38 + 38 = 76, which fits an 80-seat room). A computer-lab course such as `MEng2091` stays split because 76 students exceed Lab-6 (capacity 45).
 - Only one schedule can be `published` at a time. Publishing another schedule returns the previous one to `draft`.
-- A built frontend is already in `class-scheduler-v2/frontend/dist`, so the FastAPI process can serve the UI after Python dependencies are installed. A Python virtualenv is not stored in the repo and must be created locally. Development bytecode in the tree was produced with **Python 3.14**.
+- A built frontend is already in `frontend/dist`, so the FastAPI process can serve the UI after Python dependencies are installed. A Python virtualenv is not stored in the repo and must be created locally. Development bytecode in the tree was produced with **Python 3.14**.
 
 What is still open:
 
@@ -26,23 +26,19 @@ What is still open:
 - **Search and the bell are local UI.** The top bar filters rooms, courses, and teachers already loaded in the browser. It is not a server search, and there is no notification backend.
 - **`PlaceholderPage` is unused.** Every sidebar destination (dashboard, rooms, courses, teachers, sections, generate, schedules, settings) is a real page.
 - **Frontend checks are narrow.** Login attempt logic has a Node test (`frontend/tests/LoginPage.test.mjs`). There is no `npm test` script and no browser end-to-end suite. Backend coverage is the pytest suite under `backend/tests`.
-- **Repository hygiene.** `.gitignore` keeps Python caches, virtualenvs, `node_modules`, frontend `dist`, local SQLite databases, and the frozen `schedule/` build out of Git. Those paths were already committed once, so they remain in older history until that history is rewritten. The files are still on disk.
+- **Repository hygiene.** `.gitignore` keeps Python caches, virtualenvs, `node_modules`, frontend `dist`, local SQLite databases, and a `schedule/` directory out of Git. The old packaged app that used to live there has been deleted. It still exists in the initial commit until that history is rewritten.
 - **No CI** is configured in this repository.
 
 ## Repository layout
 
 ```
 schedule-management-system-
-├── README.md                      this file
-├── class-scheduler-v2/            active application
-│   ├── start.bat / start.ps1      launch the API and the built UI
-│   ├── .env.example               optional host, port, password, secret
-│   ├── backend/                   FastAPI app, solver, seed data, tests
-│   └── frontend/                  React + Vite source and production build
-└── schedule/                      frozen earlier app (schedule.exe + static bundle)
+├── README.md                 this file
+├── start.bat / start.ps1     launch the API and the built UI
+├── .env.example              optional host, port, password, secret
+├── backend/                  FastAPI app, solver, seed data, tests
+└── frontend/                 React + Vite source and production build
 ```
-
-`schedule/` contains a PyInstaller-style Windows executable (`schedule.exe`, Python 3.9), a compiled `public/js` and `public/css` bundle, `public/subjects.xlsx`, and `data/2019-2.json`. Its source is not in this repository. Use `class-scheduler-v2` for development and daily running. `server/pass.txt` in that folder is an empty file.
 
 ## How a timetable is built
 
@@ -174,7 +170,7 @@ Python 3.14 and Node.js are required for a from-source setup. Node is only requi
 ### First-time install
 
 ```powershell
-cd class-scheduler-v2\backend
+cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
@@ -187,7 +183,7 @@ npm run build
 
 ### Start
 
-From `class-scheduler-v2`:
+From the project folder:
 
 ```powershell
 .\start.bat
@@ -206,7 +202,7 @@ Open **http://127.0.0.1:8000**.
 - Students and staff use **view the public schedule** (or open `#view`). They see a timetable only after an admin publishes one.
 - Admins sign in with the default password `admin123`, then change it from the sidebar or Settings.
 
-Optional environment variables (see `class-scheduler-v2/.env.example`):
+Optional environment variables (see `.env.example`):
 
 | Variable | Default |
 | --- | --- |
@@ -224,11 +220,11 @@ Run the API and Vite together. Vite is on port 5173 and forwards `/api` to port 
 
 ```powershell
 # terminal 1
-cd class-scheduler-v2\backend
+cd backend
 .\.venv\Scripts\python.exe run.py --reload
 
 # terminal 2
-cd class-scheduler-v2\frontend
+cd frontend
 npm run dev
 ```
 
@@ -237,7 +233,7 @@ Open **http://127.0.0.1:5173**.
 ### Tests
 
 ```powershell
-cd class-scheduler-v2\backend
+cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
@@ -249,7 +245,7 @@ cd class-scheduler-v2\backend
 Login UI logic, separate from pytest:
 
 ```powershell
-cd class-scheduler-v2\frontend
+cd frontend
 node --test tests/LoginPage.test.mjs
 ```
 
@@ -268,9 +264,9 @@ node --test tests/LoginPage.test.mjs
 
 | Path | Purpose |
 | --- | --- |
-| `class-scheduler-v2/backend/data/subjects.xlsx` | Seed curriculum (79 courses) |
-| `class-scheduler-v2/backend/data/2019-2.json` | Legacy reference timetable, imported as a draft |
-| `class-scheduler-v2/backend/data/scheduler.db` | Live SQLite database created on first run (a copy may already be in the tree) |
+| `backend/data/subjects.xlsx` | Seed curriculum (79 courses) |
+| `backend/data/2019-2.json` | Legacy reference timetable, imported as a draft |
+| `backend/data/scheduler.db` | Live SQLite database created on first run (a copy may already be in the tree) |
 
 Deleting `scheduler.db` and restarting recreates the schema and runs the seed again. That also restores the default admin password.
 

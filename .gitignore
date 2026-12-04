@@ -53,3 +53,6 @@ Desktop.ini
 
 # Frozen legacy Windows build (PyInstaller output, not application source)
 /schedule/
+
+# Local script that opens GitHub issues; not part of the app
+scripts/create-feature-issues.ps1
