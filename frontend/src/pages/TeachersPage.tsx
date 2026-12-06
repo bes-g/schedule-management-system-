@@ -30,6 +30,7 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
 
   // Editing state for selected teacher
   const [editName, setEditName] = useState('');
+  const [editPassword, setEditPassword] = useState('');
   const [editMaxHours, setEditMaxHours] = useState(6);
   const [editAvail, setEditAvail] = useState<Record<string, string[]>>({});
   const [editPairs, setEditPairs] = useState<Set<string>>(new Set());
@@ -66,6 +67,7 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
   function selectTeacher(t: Teacher) {
     setSelectedId(t.id);
     setEditName(t.name);
+    setEditPassword('');
     setEditMaxHours(t.max_hours_per_day);
     setEditAvail(t.availability || {});
     setEditPairs(new Set(t.assignments.map((a) => `${a.course_id}:${a.section_id}`)));
@@ -135,6 +137,10 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
         return { course_id, section_id };
       });
       await api.replaceTeacherAssignments(selectedId, assignmentsPayload);
+      if (editPassword.trim()) {
+        await api.setTeacherPassword(selectedId, editPassword);
+        setEditPassword('');
+      }
       setNotice(`Saved settings and ${assignmentsPayload.length} section assignment(s) for ${editName}.`);
       await load(selectedId);
       onDataChanged?.();
@@ -301,7 +307,7 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
                 </button>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Instructor Name
@@ -325,6 +331,20 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
                     value={editMaxHours}
                     onChange={(e) => setEditMaxHours(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Teacher Login Password
+                  </label>
+                  <input
+                    type="password"
+                    minLength={4}
+                    autoComplete="new-password"
+                    value={editPassword}
+                    onChange={(e) => setEditPassword(e.target.value)}
+                    placeholder="Leave blank to keep current"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
               </div>

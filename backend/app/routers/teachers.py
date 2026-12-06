@@ -9,15 +9,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import AdminAccount, Course, CourseAssignment, Section, Teacher
+from app.models import AdminAccount, Course, CourseAssignment, Section, Teacher, TeacherAccount
 from app.schemas import (
     TeacherAssignmentInput,
     TeacherAssignmentOut,
     TeacherCreate,
     TeacherOut,
+    TeacherPasswordRequest,
     TeacherUpdate,
 )
-from app.security import require_admin
+from app.security import hash_password, require_admin
 from app.services.schedule_state import mark_schedules_stale
 from app.services.seed_service import DEFAULT_TEACHER_AVAILABILITY
 
@@ -225,3 +226,22 @@ def delete_teacher(
     mark_schedules_stale(db, f"Teacher '{name}' removed.")
     db.commit()
     return {"message": f"Deleted teacher '{name}'."}
+
+
+@router.put("/{teacher_id}/password")
+def set_teacher_password(
+    teacher_id: int,
+    payload: TeacherPasswordRequest,
+    _admin: AdminAccount = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Set or replace a teacher's sign-in password."""
+    if not db.get(Teacher, teacher_id):
+        raise HTTPException(status_code=404, detail="Teacher not found.")
+    account = db.scalar(select(TeacherAccount).where(TeacherAccount.teacher_id == teacher_id))
+    if account:
+        account.password_hash = hash_password(payload.password)
+    else:
+        db.add(TeacherAccount(teacher_id=teacher_id, password_hash=hash_password(payload.password)))
+    db.commit()
+    return {"message": "Teacher password saved."}

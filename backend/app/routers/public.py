@@ -76,6 +76,9 @@ def get_published_schedule(db: Session = Depends(get_db)) -> PublishedScheduleRe
         sessions=[
             PublishedSessionOut(
                 id=sess.id,
+                teacher_id=sess.teacher_id,
+                room_id=sess.room_id,
+                time_slot_id=sess.time_slot_id,
                 day=sess.day,
                 slot_code=sess.slot_code,
                 slot_label=sess.slot_label,
