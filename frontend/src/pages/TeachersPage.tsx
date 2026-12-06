@@ -26,10 +26,14 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
 
   // New teacher form
   const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [newMaxHours, setNewMaxHours] = useState(6);
 
   // Editing state for selected teacher
   const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editPassword, setEditPassword] = useState('');
   const [editMaxHours, setEditMaxHours] = useState(6);
   const [editAvail, setEditAvail] = useState<Record<string, string[]>>({});
   const [editPairs, setEditPairs] = useState<Set<string>>(new Set());
@@ -66,6 +70,8 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
   function selectTeacher(t: Teacher) {
     setSelectedId(t.id);
     setEditName(t.name);
+    setEditEmail(t.email || '');
+    setEditPassword('');
     setEditMaxHours(t.max_hours_per_day);
     setEditAvail(t.availability || {});
     setEditPairs(new Set(t.assignments.map((a) => `${a.course_id}:${a.section_id}`)));
@@ -86,10 +92,14 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
     try {
       const created = await api.createTeacher({
         name: newName,
+        email: newEmail || null,
+        ...(newPassword ? { password: newPassword } : {}),
         max_hours_per_day: Number(newMaxHours),
         availability: defaultAvail,
       });
       setNewName('');
+      setNewEmail('');
+      setNewPassword('');
       setNotice(`Added teacher '${created.name}'.`);
       await load(created.id);
       onDataChanged?.();
@@ -127,9 +137,12 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
     try {
       await api.updateTeacher(selectedId, {
         name: editName,
+        email: editEmail || null,
+        ...(editPassword ? { password: editPassword } : {}),
         max_hours_per_day: Number(editMaxHours),
         availability: editAvail,
       });
+      setEditPassword('');
       const assignmentsPayload = Array.from(editPairs).map((k) => {
         const [course_id, section_id] = k.split(':').map(Number);
         return { course_id, section_id };
@@ -199,6 +212,31 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="e.g. Dr. Mekonnen"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950"
+          />
+        </div>
+        <div className="min-w-[180px]">
+          <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+            Teacher Email
+          </label>
+          <input
+            type="email"
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+            placeholder="teacher@example.edu"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950"
+          />
+        </div>
+        <div className="w-40">
+          <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+            Portal Password
+          </label>
+          <input
+            type="password"
+            minLength={4}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="Optional"
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950"
           />
         </div>
@@ -310,6 +348,30 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
                     type="text"
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Teacher Login Email
+                  </label>
+                  <input
+                    type="email"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Set Portal Password
+                  </label>
+                  <input
+                    type="password"
+                    minLength={4}
+                    value={editPassword}
+                    onChange={(e) => setEditPassword(e.target.value)}
+                    placeholder="Leave blank to keep current password"
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>

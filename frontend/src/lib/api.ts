@@ -1,6 +1,7 @@
 import type {
   AuthStatus,
   Course,
+  ChangeRequest,
   DashboardSummary,
   EctsRule,
   ExcelCommitResponse,
@@ -16,6 +17,7 @@ import type {
   Section,
   SystemSettings,
   Teacher,
+  TeacherNotification,
   TimeSlotSummary,
 } from '../types';
 
@@ -63,6 +65,11 @@ export const api = {
     request<AuthStatus>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ password }),
+    }),
+  teacherLogin: (email: string, password: string) =>
+    request<AuthStatus>('/api/auth/teacher-login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
     }),
   logout: () => request<AuthStatus>('/api/auth/logout', { method: 'POST' }),
   changePassword: (old_password: string, new_password: string) =>
@@ -122,6 +129,7 @@ export const api = {
     availability: Record<string, string[]>;
     is_active?: boolean;
     notes?: string | null;
+    password?: string;
     assignments?: { course_id: number; section_id: number; combine_group?: string | null }[];
   }) => request<Teacher>('/api/teachers', { method: 'POST', body: JSON.stringify(payload) }),
   updateTeacher: (
@@ -129,6 +137,7 @@ export const api = {
     payload: {
       name?: string;
       email?: string | null;
+      password?: string;
       max_hours_per_day?: number;
       availability?: Record<string, string[]>;
       is_active?: boolean;
@@ -140,6 +149,17 @@ export const api = {
     assignments: { course_id: number; section_id: number; combine_group?: string | null }[]
   ) => request<Teacher>(`/api/teachers/${id}/assignments`, { method: 'PUT', body: JSON.stringify(assignments) }),
   deleteTeacher: (id: number) => request<{ message: string }>(`/api/teachers/${id}`, { method: 'DELETE' }),
+
+  // Teacher change requests and notifications
+  getMyChangeRequests: () => request<ChangeRequest[]>('/api/me/change-requests'),
+  createMyChangeRequest: (request_text: string) =>
+    request<ChangeRequest>('/api/me/change-requests', {
+      method: 'POST',
+      body: JSON.stringify({ request_text }),
+    }),
+  getMyNotifications: () => request<TeacherNotification[]>('/api/me/notifications'),
+  markMyNotificationRead: (id: number) =>
+    request<TeacherNotification>(`/api/me/notifications/${id}/read`, { method: 'POST' }),
 
   // Sections
   getSections: () => request<Section[]>('/api/sections'),

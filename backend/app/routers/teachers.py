@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import AdminAccount, Course, CourseAssignment, Section, Teacher
+from app.models import AdminAccount, Course, CourseAssignment, Section, Teacher, TeacherCredential
 from app.schemas import (
     TeacherAssignmentInput,
     TeacherAssignmentOut,
@@ -17,7 +17,7 @@ from app.schemas import (
     TeacherOut,
     TeacherUpdate,
 )
-from app.security import require_admin
+from app.security import hash_password, require_admin
 from app.services.schedule_state import mark_schedules_stale
 from app.services.seed_service import DEFAULT_TEACHER_AVAILABILITY
 
@@ -120,12 +120,17 @@ def create_teacher(
 ) -> TeacherOut:
     """Create a new teacher profile with availability and optional course/section assignments."""
     name = payload.name.strip()
+    email = payload.email.strip().casefold() if payload.email else None
     if db.scalar(select(Teacher).where(Teacher.name == name)):
         raise HTTPException(status_code=409, detail=f"Teacher '{name}' already exists.")
+    if payload.password and not email:
+        raise HTTPException(status_code=400, detail="An email is required when setting a teacher password.")
+    if email and db.scalar(select(Teacher).where(func.lower(Teacher.email) == email)):
+        raise HTTPException(status_code=409, detail="A teacher with this email already exists.")
     avail = payload.availability if payload.availability is not None else DEFAULT_TEACHER_AVAILABILITY
     teacher = Teacher(
         name=name,
-        email=payload.email,
+        email=email,
         max_hours_per_day=payload.max_hours_per_day,
         availability_json=json.dumps(avail),
         is_preset=False,
@@ -134,6 +139,9 @@ def create_teacher(
     )
     db.add(teacher)
     db.flush()
+
+    if payload.password:
+        db.add(TeacherCredential(teacher_id=teacher.id, password_hash=hash_password(payload.password)))
 
     if payload.assignments:
         _sync_teacher_assignments(db, teacher, payload.assignments)
@@ -175,7 +183,21 @@ def update_teacher(
             raise HTTPException(status_code=409, detail=f"Teacher '{new_name}' already exists.")
         teacher.name = new_name
     if payload.email is not None:
-        teacher.email = payload.email
+        email = payload.email.strip().casefold()
+        duplicate_email = db.scalar(
+            select(Teacher).where(func.lower(Teacher.email) == email, Teacher.id != teacher_id)
+        )
+        if duplicate_email:
+            raise HTTPException(status_code=409, detail="A teacher with this email already exists.")
+        teacher.email = email
+    if payload.password is not None:
+        if not teacher.email:
+            raise HTTPException(status_code=400, detail="An email is required when setting a teacher password.")
+        credential = db.get(TeacherCredential, teacher_id)
+        if credential:
+            credential.password_hash = hash_password(payload.password)
+        else:
+            db.add(TeacherCredential(teacher_id=teacher_id, password_hash=hash_password(payload.password)))
     if payload.max_hours_per_day is not None:
         teacher.max_hours_per_day = payload.max_hours_per_day
     if payload.availability is not None:

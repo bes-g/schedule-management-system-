@@ -12,6 +12,7 @@ import { SchedulesPage } from './pages/SchedulesPage';
 import { SectionsPage } from './pages/SectionsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TeachersPage } from './pages/TeachersPage';
+import { TeacherPortalPage } from './pages/TeacherPortalPage';
 import type { DashboardSummary, NavPage, PublishedSchedule } from './types';
 
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
   });
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
   const [changePwOpen, setChangePwOpen] = useState<boolean>(false);
+  const isTeacherPortal = window.location.pathname === '/teacher';
 
   useEffect(() => {
     const syncPublicHash = () => {
@@ -78,8 +80,9 @@ export default function App() {
     async function init() {
       try {
         const auth = await api.getAuthStatus();
-        setAuthenticated(auth.authenticated);
-        if (auth.authenticated) {
+        const isAdmin = auth.authenticated && auth.role === 'admin';
+        setAuthenticated(isAdmin);
+        if (isAdmin) {
           await loadDashboard();
         }
       } catch {
@@ -119,6 +122,10 @@ export default function App() {
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#14502F] border-t-transparent" />
       </div>
     );
+  }
+
+  if (isTeacherPortal) {
+    return <TeacherPortalPage />;
   }
 
   if (publicPreview) {

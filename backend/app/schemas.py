@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # --- Auth ---
@@ -22,6 +22,13 @@ class ChangePasswordRequest(BaseModel):
 class AuthStatusResponse(BaseModel):
     authenticated: bool
     username: str | None = None
+    role: str | None = None
+    teacher_id: int | None = None
+
+
+class TeacherLoginRequest(BaseModel):
+    email: str = Field(..., min_length=1, max_length=128)
+    password: str = Field(..., min_length=1)
 
 
 # --- Time Slots & Settings ---
@@ -262,6 +269,7 @@ class TeacherOut(BaseModel):
 class TeacherCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=128)
     email: str | None = None
+    password: str | None = Field(default=None, min_length=4, max_length=128)
     max_hours_per_day: float = Field(default=6.0, ge=1.0, le=12.0)
     availability: dict[str, list[str]] | None = None
     is_active: bool = True
@@ -272,10 +280,42 @@ class TeacherCreate(BaseModel):
 class TeacherUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
     email: str | None = None
+    password: str | None = Field(default=None, min_length=4, max_length=128)
     max_hours_per_day: float | None = Field(default=None, ge=1.0, le=12.0)
     availability: dict[str, list[str]] | None = None
     is_active: bool | None = None
     notes: str | None = None
+
+
+class ChangeRequestCreate(BaseModel):
+    request_text: str = Field(..., min_length=1, max_length=2000)
+
+
+class ChangeRequestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    request_text: str
+    status: str
+    note: str | None = None
+    created_at: datetime
+
+
+class ChangeRequestDecision(BaseModel):
+    status: str = Field(..., pattern="^(approved|rejected)$")
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class NotificationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    type: str
+    change_request_id: int
+    status: str
+    note: str | None = None
+    is_read: bool
+    created_at: datetime
 
 
 # --- Sections ---

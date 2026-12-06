@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import AdminAccount
+from app.models import AdminAccount, Teacher
 
 
 def hash_password(password: str) -> str:
@@ -64,6 +64,11 @@ def create_session_token(username: str) -> str:
     return f"{raw}.{sig}"
 
 
+def create_teacher_session_token(teacher_id: int) -> str:
+    """Create a session token scoped to one teacher account."""
+    return create_session_token(f"teacher:{teacher_id}")
+
+
 def verify_session_token(token: str | None) -> str | None:
     """Return the authenticated username if the token is valid and unexpired."""
     if not token or "." not in token:
@@ -99,3 +104,27 @@ def require_admin(
             detail="Invalid admin session.",
         )
     return account
+
+
+def require_teacher(
+    session_token: str | None = Cookie(default=None, alias=settings.SESSION_COOKIE_NAME),
+    db: Session = Depends(get_db),
+) -> Teacher:
+    """FastAPI dependency enforcing an authenticated teacher session."""
+    subject = verify_session_token(session_token)
+    if not subject or not subject.startswith("teacher:"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Teacher authentication required.",
+        )
+    try:
+        teacher_id = int(subject.removeprefix("teacher:"))
+    except ValueError:
+        teacher_id = 0
+    teacher = db.get(Teacher, teacher_id)
+    if not teacher or not teacher.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid teacher session.",
+        )
+    return teacher
