@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import AdminAccount
+from app.models import AdminAccount, Teacher, TeacherAccount
 
 
 def hash_password(password: str) -> str:
@@ -99,3 +99,28 @@ def require_admin(
             detail="Invalid admin session.",
         )
     return account
+
+
+def require_teacher(
+    session_token: str | None = Cookie(default=None, alias=settings.SESSION_COOKIE_NAME),
+    db: Session = Depends(get_db),
+) -> Teacher:
+    """FastAPI dependency enforcing an authenticated teacher session."""
+    username = verify_session_token(session_token)
+    if not username or not username.startswith("teacher:"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Teacher authentication required.",
+        )
+    try:
+        teacher_id = int(username.removeprefix("teacher:"))
+    except ValueError:
+        teacher_id = 0
+    teacher = db.get(Teacher, teacher_id)
+    account = db.scalar(select(TeacherAccount).where(TeacherAccount.teacher_id == teacher_id))
+    if not teacher or not account:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid teacher session.",
+        )
+    return teacher

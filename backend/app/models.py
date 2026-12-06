@@ -95,6 +95,18 @@ class Teacher(Base):
     assignments: Mapped[list[CourseAssignment]] = relationship(back_populates="teacher")
 
 
+class TeacherAccount(Base):
+    """Teacher login credentials, kept separate from scheduling profile data."""
+
+    __tablename__ = "teacher_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    teacher_id: Mapped[int] = mapped_column(
+        ForeignKey("teachers.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+
+
 class Section(Base):
     """Student cohort / section or upper-year stream per academic year."""
 
@@ -242,3 +254,26 @@ class ScheduledSessionSection(Base):
     year: Mapped[int] = mapped_column(Integer, nullable=False)
 
     session: Mapped[ScheduledSession] = relationship(back_populates="section_links")
+
+
+class ChangeRequest(Base):
+    """Teacher request to change a published scheduled session."""
+
+    __tablename__ = "change_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id", ondelete="CASCADE"), nullable=False, index=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("scheduled_sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    request_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    target_day: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    target_time_slot_id: Mapped[int | None] = mapped_column(
+        ForeignKey("time_slots.id", ondelete="SET NULL"), nullable=True
+    )
+    target_room_id: Mapped[int | None] = mapped_column(
+        ForeignKey("rooms.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

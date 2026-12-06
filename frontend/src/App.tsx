@@ -12,6 +12,7 @@ import { SchedulesPage } from './pages/SchedulesPage';
 import { SectionsPage } from './pages/SectionsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TeachersPage } from './pages/TeachersPage';
+import { TeacherPortalPage } from './pages/TeacherPortalPage';
 import type { DashboardSummary, NavPage, PublishedSchedule } from './types';
 
 export default function App() {
@@ -20,6 +21,7 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
   const [authenticated, setAuthenticated] = useState<boolean>(false);
+  const [userRole, setUserRole] = useState<'admin' | 'teacher' | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [publicPreview, setPublicPreview] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -79,11 +81,13 @@ export default function App() {
       try {
         const auth = await api.getAuthStatus();
         setAuthenticated(auth.authenticated);
-        if (auth.authenticated) {
+        setUserRole(auth.role || null);
+        if (auth.authenticated && auth.role === 'admin') {
           await loadDashboard();
         }
       } catch {
         setAuthenticated(false);
+        setUserRole(null);
       } finally {
         setAuthChecked(true);
         await loadPublic();
@@ -92,19 +96,21 @@ export default function App() {
     void init();
   }, [loadDashboard, loadPublic]);
 
-  async function handleLoginSuccess() {
+  async function handleLoginSuccess(role: 'admin' | 'teacher') {
     setAuthenticated(true);
+    setUserRole(role);
     setPublicPreview(false);
     setActivePage('dashboard');
     if (window.location.hash === '#view') {
       window.history.replaceState(null, '', window.location.pathname || '/');
     }
-    await loadDashboard();
+    if (role === 'admin') await loadDashboard();
   }
 
   async function handleLogout() {
     await api.logout();
     setAuthenticated(false);
+    setUserRole(null);
     setDashboard(null);
     setPublicPreview(false);
     if (window.location.hash === '#view') {
@@ -128,7 +134,7 @@ export default function App() {
         loading={publicLoading}
         darkMode={theme === 'dark'}
         onToggleDark={toggleTheme}
-        isAdminAuthenticated={authenticated}
+        isAdminAuthenticated={authenticated && userRole === 'admin'}
         onOpenLogin={() => {
           setPublicPreview(false);
           if (window.location.hash === '#view') {
@@ -158,6 +164,10 @@ export default function App() {
         }}
       />
     );
+  }
+
+  if (userRole === 'teacher') {
+    return <TeacherPortalPage onLogout={handleLogout} />;
   }
 
   return (

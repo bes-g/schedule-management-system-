@@ -1,5 +1,6 @@
 import type {
   AuthStatus,
+  ChangeRequestType,
   Course,
   DashboardSummary,
   EctsRule,
@@ -16,6 +17,8 @@ import type {
   Section,
   SystemSettings,
   Teacher,
+  TeacherChangeRequest,
+  TeacherWeek,
   TimeSlotSummary,
 } from '../types';
 
@@ -64,6 +67,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ password }),
     }),
+  loginTeacher: (teacher_name: string, password: string) =>
+    request<AuthStatus>('/api/auth/teacher-login', {
+      method: 'POST',
+      body: JSON.stringify({ teacher_name, password }),
+    }),
   logout: () => request<AuthStatus>('/api/auth/logout', { method: 'POST' }),
   changePassword: (old_password: string, new_password: string) =>
     request<{ message: string }>('/api/auth/change-password', {
@@ -74,6 +82,20 @@ export const api = {
   // Dashboard & Public
   getDashboard: () => request<DashboardSummary>('/api/dashboard'),
   getPublicSchedule: () => request<PublishedSchedule>('/api/public/schedule'),
+  getTeacherWeek: () => request<TeacherWeek>('/api/me/week'),
+  getChangeRequests: () => request<TeacherChangeRequest[]>('/api/me/change-requests'),
+  createChangeRequest: (payload: {
+    session_id: number;
+    request_type: ChangeRequestType;
+    reason: string;
+    target_day?: string;
+    target_time_slot_id?: number;
+    target_room_id?: number;
+  }) =>
+    request<TeacherChangeRequest>('/api/me/change-requests', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Rooms
   getRooms: () => request<RoomsListResponse>('/api/rooms'),
@@ -140,6 +162,11 @@ export const api = {
     assignments: { course_id: number; section_id: number; combine_group?: string | null }[]
   ) => request<Teacher>(`/api/teachers/${id}/assignments`, { method: 'PUT', body: JSON.stringify(assignments) }),
   deleteTeacher: (id: number) => request<{ message: string }>(`/api/teachers/${id}`, { method: 'DELETE' }),
+  setTeacherPassword: (id: number, password: string) =>
+    request<{ message: string }>(`/api/teachers/${id}/password`, {
+      method: 'PUT',
+      body: JSON.stringify({ password }),
+    }),
 
   // Sections
   getSections: () => request<Section[]>('/api/sections'),
