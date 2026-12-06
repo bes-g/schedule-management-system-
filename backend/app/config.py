@@ -29,6 +29,7 @@ class Settings:
     )
     DEFAULT_ADMIN_PASSWORD: str = os.getenv("SCHEDULER_ADMIN_PASSWORD", "admin123")
     SESSION_COOKIE_NAME: str = "cs_v2_session"
+    TEACHER_SESSION_COOKIE_NAME: str = "cs_v2_teacher_session"
     SESSION_TTL_SECONDS: int = 60 * 60 * 12  # 12 hours
 
 

@@ -162,6 +162,33 @@ export interface Teacher {
   assignments: TeacherAssignment[];
 }
 
+export interface TeacherPortalSession {
+  id: number;
+  course_code: string;
+  course_title: string;
+  day: string;
+  slot_code: string;
+  slot_label: string;
+  start_time: string;
+  end_time: string;
+  room_name: string;
+  year: number;
+  section_label: string;
+}
+
+export interface SessionSuggestion {
+  day: string;
+  slot_id: number;
+  slot_code: string;
+  slot_label: string;
+  start_time: string;
+  end_time: string;
+  room_id: number;
+  room_name: string;
+  room_type: string;
+  capacity: number;
+}
+
 export interface Section {
   id: number;
   year: number;

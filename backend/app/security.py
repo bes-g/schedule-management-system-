@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import AdminAccount
+from app.models import AdminAccount, Teacher
 
 
 def hash_password(password: str) -> str:
@@ -99,3 +99,30 @@ def require_admin(
             detail="Invalid admin session.",
         )
     return account
+
+
+def require_teacher(
+    session_token: str | None = Cookie(default=None, alias=settings.TEACHER_SESSION_COOKIE_NAME),
+    db: Session = Depends(get_db),
+) -> Teacher:
+    """Require a signed teacher session and return its active teacher."""
+    subject = verify_session_token(session_token)
+    if not subject or not subject.startswith("teacher:"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Teacher authentication required.",
+        )
+    try:
+        teacher_id = int(subject.removeprefix("teacher:"))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid teacher session.",
+        ) from exc
+    teacher = db.get(Teacher, teacher_id)
+    if not teacher or not teacher.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid teacher session.",
+        )
+    return teacher

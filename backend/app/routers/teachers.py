@@ -9,15 +9,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import AdminAccount, Course, CourseAssignment, Section, Teacher
+from app.models import AdminAccount, Course, CourseAssignment, Section, Teacher, TeacherCredential
 from app.schemas import (
     TeacherAssignmentInput,
     TeacherAssignmentOut,
     TeacherCreate,
     TeacherOut,
+    TeacherPasswordRequest,
     TeacherUpdate,
 )
-from app.security import require_admin
+from app.security import hash_password, require_admin
 from app.services.schedule_state import mark_schedules_stale
 from app.services.seed_service import DEFAULT_TEACHER_AVAILABILITY
 
@@ -135,6 +136,14 @@ def create_teacher(
     db.add(teacher)
     db.flush()
 
+    if payload.password:
+        db.add(
+            TeacherCredential(
+                teacher_id=teacher.id,
+                password_hash=hash_password(payload.password),
+            )
+        )
+
     if payload.assignments:
         _sync_teacher_assignments(db, teacher, payload.assignments)
 
@@ -188,6 +197,31 @@ def update_teacher(
     mark_schedules_stale(db, f"Teacher '{teacher.name}' settings updated.")
     db.commit()
     return _load_teacher_out(db, teacher_id)
+
+
+@router.put("/{teacher_id}/password")
+def set_teacher_password(
+    teacher_id: int,
+    payload: TeacherPasswordRequest,
+    _admin: AdminAccount = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Set or reset a teacher's portal password."""
+    teacher = db.get(Teacher, teacher_id)
+    if not teacher:
+        raise HTTPException(status_code=404, detail="Teacher not found.")
+    credential = db.get(TeacherCredential, teacher_id)
+    if credential:
+        credential.password_hash = hash_password(payload.password)
+    else:
+        db.add(
+            TeacherCredential(
+                teacher_id=teacher_id,
+                password_hash=hash_password(payload.password),
+            )
+        )
+    db.commit()
+    return {"message": "Teacher portal password updated."}
 
 
 @router.put("/{teacher_id}/assignments", response_model=TeacherOut)

@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import AdminAccount
-from app.schemas import AuthStatusResponse, ChangePasswordRequest, LoginRequest
+from app.models import AdminAccount, Teacher, TeacherCredential
+from app.schemas import (
+    AuthStatusResponse,
+    ChangePasswordRequest,
+    LoginRequest,
+    TeacherLoginRequest,
+)
 from app.security import (
     create_session_token,
     hash_password,
@@ -27,6 +32,8 @@ def get_auth_status(
 ) -> AuthStatusResponse:
     """Return whether the current browser session holds a valid admin cookie."""
     username = verify_session_token(session_token)
+    if username and username.startswith("teacher:"):
+        return AuthStatusResponse(authenticated=False, username=None)
     return AuthStatusResponse(authenticated=bool(username), username=username)
 
 
@@ -57,6 +64,67 @@ def logout(response: Response) -> AuthStatusResponse:
     """Clear the admin session cookie."""
     response.delete_cookie(key=settings.SESSION_COOKIE_NAME, path="/")
     return AuthStatusResponse(authenticated=False, username=None)
+
+
+@router.post("/teacher/login")
+def teacher_login(
+    payload: TeacherLoginRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, int | str]:
+    """Authenticate a teacher portal account and set its session cookie."""
+    matching_teachers = db.scalars(
+        select(Teacher)
+        .where(func.lower(Teacher.name) == payload.name.strip().lower())
+        .limit(2)
+    ).all()
+    teacher = matching_teachers[0] if len(matching_teachers) == 1 else None
+    credential = db.get(TeacherCredential, teacher.id) if teacher else None
+    if (
+        not teacher
+        or not teacher.is_active
+        or not credential
+        or not verify_password(payload.password, credential.password_hash)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect teacher name or password.",
+        )
+
+    response.set_cookie(
+        key=settings.TEACHER_SESSION_COOKIE_NAME,
+        value=create_session_token(f"teacher:{teacher.id}"),
+        httponly=True,
+        samesite="lax",
+        max_age=settings.SESSION_TTL_SECONDS,
+        path="/",
+    )
+    return {"authenticated": True, "teacher_id": teacher.id, "teacher_name": teacher.name}
+
+
+@router.get("/teacher/me")
+def get_teacher_auth_status(
+    session_token: str | None = Cookie(default=None, alias=settings.TEACHER_SESSION_COOKIE_NAME),
+    db: Session = Depends(get_db),
+) -> dict[str, int | str | bool | None]:
+    """Return the current teacher session, if valid."""
+    subject = verify_session_token(session_token)
+    if not subject or not subject.startswith("teacher:"):
+        return {"authenticated": False, "teacher_id": None, "teacher_name": None}
+    try:
+        teacher = db.get(Teacher, int(subject.removeprefix("teacher:")))
+    except ValueError:
+        teacher = None
+    if not teacher or not teacher.is_active:
+        return {"authenticated": False, "teacher_id": None, "teacher_name": None}
+    return {"authenticated": True, "teacher_id": teacher.id, "teacher_name": teacher.name}
+
+
+@router.post("/teacher/logout")
+def teacher_logout(response: Response) -> dict[str, bool]:
+    """Clear the teacher portal session without affecting the admin session."""
+    response.delete_cookie(key=settings.TEACHER_SESSION_COOKIE_NAME, path="/")
+    return {"authenticated": False}
 
 
 @router.post("/change-password")
