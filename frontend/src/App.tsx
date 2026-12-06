@@ -12,6 +12,7 @@ import { SchedulesPage } from './pages/SchedulesPage';
 import { SectionsPage } from './pages/SectionsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TeachersPage } from './pages/TeachersPage';
+import { TeacherPortalPage } from './pages/TeacherPortalPage';
 import type { DashboardSummary, NavPage, PublishedSchedule } from './types';
 
 export default function App() {
@@ -111,6 +112,10 @@ export default function App() {
       window.history.replaceState(null, '', window.location.pathname || '/');
     }
     await loadPublic();
+  }
+
+  if (window.location.pathname === '/teacher') {
+    return <TeacherPortalPage />;
   }
 
   if (!authChecked) {

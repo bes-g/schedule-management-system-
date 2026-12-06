@@ -93,6 +93,22 @@ class Teacher(Base):
     notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     assignments: Mapped[list[CourseAssignment]] = relationship(back_populates="teacher")
+    credential: Mapped[TeacherCredential | None] = relationship(
+        back_populates="teacher", cascade="all, delete-orphan", uselist=False
+    )
+
+
+class TeacherCredential(Base):
+    """Optional sign-in credential for a teacher portal account."""
+
+    __tablename__ = "teacher_credentials"
+
+    teacher_id: Mapped[int] = mapped_column(
+        ForeignKey("teachers.id", ondelete="CASCADE"), primary_key=True
+    )
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+
+    teacher: Mapped[Teacher] = relationship(back_populates="credential")
 
 
 class Section(Base):

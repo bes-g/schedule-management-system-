@@ -27,9 +27,11 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
   // New teacher form
   const [newName, setNewName] = useState('');
   const [newMaxHours, setNewMaxHours] = useState(6);
+  const [newTeacherPassword, setNewTeacherPassword] = useState('');
 
   // Editing state for selected teacher
   const [editName, setEditName] = useState('');
+  const [portalPassword, setPortalPassword] = useState('');
   const [editMaxHours, setEditMaxHours] = useState(6);
   const [editAvail, setEditAvail] = useState<Record<string, string[]>>({});
   const [editPairs, setEditPairs] = useState<Set<string>>(new Set());
@@ -66,6 +68,7 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
   function selectTeacher(t: Teacher) {
     setSelectedId(t.id);
     setEditName(t.name);
+    setPortalPassword('');
     setEditMaxHours(t.max_hours_per_day);
     setEditAvail(t.availability || {});
     setEditPairs(new Set(t.assignments.map((a) => `${a.course_id}:${a.section_id}`)));
@@ -88,8 +91,10 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
         name: newName,
         max_hours_per_day: Number(newMaxHours),
         availability: defaultAvail,
+        password: newTeacherPassword || undefined,
       });
       setNewName('');
+      setNewTeacherPassword('');
       setNotice(`Added teacher '${created.name}'.`);
       await load(created.id);
       onDataChanged?.();
@@ -140,6 +145,19 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
       onDataChanged?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to save teacher.');
+    }
+  }
+
+  async function handleSetPortalPassword() {
+    if (!selectedId || portalPassword.length < 4) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await api.setTeacherPassword(selectedId, portalPassword);
+      setPortalPassword('');
+      setNotice(`Teacher portal password updated for ${editName}.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to set teacher portal password.');
     }
   }
 
@@ -214,6 +232,20 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
             value={newMaxHours}
             onChange={(e) => setNewMaxHours(Number(e.target.value))}
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums dark:border-slate-700 dark:bg-slate-950"
+          />
+        </div>
+        <div className="min-w-[180px] flex-1">
+          <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+            Optional Portal Password
+          </label>
+          <input
+            type="password"
+            minLength={4}
+            value={newTeacherPassword}
+            onChange={(e) => setNewTeacherPassword(e.target.value)}
+            placeholder="Set teacher sign-in"
+            autoComplete="new-password"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
           />
         </div>
         <button
@@ -327,6 +359,33 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-950/50">
+                <div className="min-w-[220px] flex-1">
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Set Teacher Portal Password
+                  </label>
+                  <input
+                    type="password"
+                    minLength={4}
+                    value={portalPassword}
+                    onChange={(e) => setPortalPassword(e.target.value)}
+                    autoComplete="new-password"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleSetPortalPassword()}
+                  disabled={portalPassword.length < 4}
+                  className="rounded-xl border border-indigo-200 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-500/30 dark:text-indigo-300"
+                >
+                  Set Password
+                </button>
+                <a href="/teacher" className="py-2 text-xs font-semibold text-indigo-600 underline dark:text-indigo-400">
+                  Open Teacher Portal
+                </a>
               </div>
 
               {/* Availability Matrix */}

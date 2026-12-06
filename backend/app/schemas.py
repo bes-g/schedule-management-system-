@@ -14,6 +14,15 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=1)
 
 
+class TeacherLoginRequest(BaseModel):
+    name: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+
+
+class TeacherPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=4, max_length=128)
+
+
 class ChangePasswordRequest(BaseModel):
     old_password: str = Field(..., min_length=1)
     new_password: str = Field(..., min_length=4, max_length=128)
@@ -267,6 +276,7 @@ class TeacherCreate(BaseModel):
     is_active: bool = True
     notes: str | None = None
     assignments: list[TeacherAssignmentInput] = Field(default_factory=list)
+    password: str | None = Field(default=None, min_length=4, max_length=128)
 
 
 class TeacherUpdate(BaseModel):

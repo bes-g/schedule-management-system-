@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from app.config import settings
 from app.database import Base, create_db_engine, get_db
 from app.main import app
-from app.models import Course, Room, Schedule, Section, Teacher
+from app.models import Course, Room, Schedule, ScheduledSession, Section, Teacher, TimeSlot
 from app.services.seed_service import seed_database
 
 
@@ -337,3 +337,179 @@ def test_semester1_generation_and_legacy_schedule_pdf(admin_client):
     with SessionMaker() as db:
         rooms = {r.name: r for r in db.scalars(select(Room)).all()}
     _assert_clash_free(gen1["schedule"]["sessions"], rooms)
+
+
+def test_teacher_session_suggestions_are_conflict_free_and_read_only(admin_client):
+    client, SessionMaker = admin_client
+    with SessionMaker() as db:
+        teacher = db.scalar(select(Teacher).order_by(Teacher.id))
+        other_teacher = Teacher(name="Suggestion Test Other")
+        db.add(other_teacher)
+        db.flush()
+        slot = db.scalar(select(TimeSlot).where(TimeSlot.code == "M1"))
+        room_busy = db.scalar(select(Room).where(Room.name == "310"))
+        room_free = db.scalar(select(Room).where(Room.name == "311"))
+        assert teacher and slot and room_busy and room_free
+        too_small = Room(name="Suggestion Small Room", room_type="general", capacity=10)
+        wrong_type = Room(name="Suggestion Wrong Type", room_type="drawing", capacity=100)
+        db.add_all([too_small, wrong_type])
+        db.flush()
+        teacher.availability_json = '{"mon":["M1"],"tue":["M1"],"wed":["M1"]}'
+        schedule = Schedule(
+            name="Teacher Suggestions",
+            academic_year=2025,
+            semester=2,
+            status="published",
+            config_snapshot_json='{"working_days":["mon","tue","wed"]}',
+        )
+        db.add(schedule)
+        db.flush()
+
+        def add_session(
+            teacher_id: int,
+            teacher_name: str,
+            room: Room,
+            course_code: str,
+            section: str,
+        ) -> ScheduledSession:
+            session = ScheduledSession(
+                schedule_id=schedule.id,
+                teacher_id=teacher_id,
+                room_id=room.id,
+                time_slot_id=slot.id,
+                day="mon",
+                course_code=course_code,
+                course_title=course_code,
+                room_name=room.name,
+                room_type="general",
+                teacher_name=teacher_name,
+                slot_code=slot.code,
+                slot_label=slot.label,
+                start_time=slot.start_time,
+                end_time=slot.end_time,
+                year=1,
+                section_label=section,
+                student_count=20,
+            )
+            db.add(session)
+            return session
+
+        target = add_session(teacher.id, teacher.name, room_free, "TARGET", "1")
+        busy_room_session = add_session(other_teacher.id, other_teacher.name, room_busy, "BUSY-ROOM", "2")
+        busy_room_session.room_name = "Former room name"
+        other_teacher_session = add_session(other_teacher.id, other_teacher.name, room_free, "OTHER", "3")
+        other_teacher_session.day = "tue"
+        teacher_busy_session = add_session(teacher.id, teacher.name, room_busy, "BUSY-TEACHER", "2")
+        teacher_busy_session.day = "tue"
+        teacher_busy_session.teacher_name = "Former teacher name"
+        section_busy_session = add_session(other_teacher.id, other_teacher.name, room_busy, "BUSY-SECTION", "1")
+        section_busy_session.day = "wed"
+        db.commit()
+        target_id = target.id
+        other_session_id = other_teacher_session.id
+        teacher_busy_id = teacher_busy_session.id
+        schedule_id = schedule.id
+        original = [
+            (s.id, s.day, s.time_slot_id, s.room_id)
+            for s in db.scalars(select(ScheduledSession).where(ScheduledSession.schedule_id == schedule_id))
+        ]
+        teacher_id = teacher.id
+
+    assert client.get("/api/me/sessions").status_code == 401
+    assert client.put(
+        f"/api/teachers/{teacher_id}/password",
+        json={"password": "teacher-pass"},
+    ).status_code == 200
+    login = client.post(
+        "/api/auth/teacher/login",
+        json={"name": teacher.name, "password": "teacher-pass"},
+    )
+    assert login.status_code == 200
+    assert client.get("/api/auth/me").json()["authenticated"] is True
+
+    sessions = client.get("/api/me/sessions")
+    assert sessions.status_code == 200
+    assert {item["id"] for item in sessions.json()} == {target_id, teacher_busy_id}
+    response = client.get(f"/api/me/sessions/{target_id}/suggestions")
+    assert response.status_code == 200
+    suggestions = response.json()
+    assert suggestions
+    assert all(item["day"] == "mon" and item["slot_code"] == "M1" for item in suggestions)
+    suggested_rooms = {item["room_name"] for item in suggestions}
+    assert "310" not in suggested_rooms
+    assert "311" in suggested_rooms
+    assert "Suggestion Small Room" not in suggested_rooms
+    assert "Suggestion Wrong Type" not in suggested_rooms
+    assert client.get(f"/api/me/sessions/{other_session_id}/suggestions").status_code == 404
+
+    with SessionMaker() as db:
+        after_suggestions = [
+            (s.id, s.day, s.time_slot_id, s.room_id)
+            for s in db.scalars(
+                select(ScheduledSession)
+                .where(ScheduledSession.schedule_id == schedule_id)
+                .order_by(ScheduledSession.id)
+            )
+        ]
+    assert sorted(after_suggestions) == sorted(original)
+
+    with SessionMaker() as db:
+        schedule = db.get(Schedule, schedule_id)
+        other_teacher = db.scalar(select(Teacher).where(Teacher.name == "Suggestion Test Other"))
+        target_room_names = {s["room_name"] for s in suggestions}
+        free_rooms = db.scalars(
+            select(Room).where(
+                Room.is_active.is_(True),
+                Room.room_type == "general",
+                Room.capacity >= 20,
+            )
+        ).all()
+        assert schedule and other_teacher
+        for room in free_rooms:
+            if room.name not in target_room_names or room.name == "310":
+                continue
+            db.add(
+                ScheduledSession(
+                    schedule_id=schedule_id,
+                    teacher_id=other_teacher.id,
+                    room_id=room.id,
+                    time_slot_id=slot.id,
+                    day="mon",
+                    course_code=f"BLOCK-{room.id}",
+                    course_title="Busy room",
+                    room_name=room.name,
+                    room_type=room.room_type,
+                    teacher_name=other_teacher.name,
+                    slot_code=slot.code,
+                    slot_label=slot.label,
+                    start_time=slot.start_time,
+                    end_time=slot.end_time,
+                    year=1,
+                    section_label=f"Busy {room.id}",
+                    student_count=20,
+                )
+            )
+        db.commit()
+        expected_after_blocking = [
+            (s.id, s.day, s.time_slot_id, s.room_id)
+            for s in db.scalars(
+                select(ScheduledSession)
+                .where(ScheduledSession.schedule_id == schedule_id)
+                .order_by(ScheduledSession.id)
+            )
+        ]
+    assert client.get(f"/api/me/sessions/{target_id}/suggestions").json() == []
+
+    with SessionMaker() as db:
+        current = [
+            (s.id, s.day, s.time_slot_id, s.room_id)
+            for s in db.scalars(
+                select(ScheduledSession)
+                .where(ScheduledSession.schedule_id == schedule_id)
+                .order_by(ScheduledSession.id)
+            )
+        ]
+    assert sorted(current) == sorted(expected_after_blocking)
+    assert client.post("/api/auth/teacher/logout").status_code == 200
+    assert client.get("/api/auth/teacher/me").json()["authenticated"] is False
+    assert client.get("/api/auth/me").json()["authenticated"] is True

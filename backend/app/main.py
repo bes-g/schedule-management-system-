@@ -11,7 +11,18 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import FRONTEND_DIST_DIR, settings
 from app.database import Base, SessionLocal, engine
-from app.routers import auth, courses, dashboard, public, rooms, schedules, sections, settings as settings_router, teachers
+from app.routers import (
+    auth,
+    courses,
+    dashboard,
+    public,
+    rooms,
+    schedules,
+    sections,
+    settings as settings_router,
+    teacher_portal,
+    teachers,
+)
 from app.services.seed_service import seed_database
 
 
@@ -49,6 +60,7 @@ app.include_router(public.router)
 app.include_router(rooms.router)
 app.include_router(courses.router)
 app.include_router(teachers.router)
+app.include_router(teacher_portal.router)
 app.include_router(sections.router)
 app.include_router(settings_router.router)
 app.include_router(schedules.router)

@@ -13,9 +13,11 @@ import type {
   ScheduleDetail,
   ScheduledSession,
   ScheduleSummary,
+  SessionSuggestion,
   Section,
   SystemSettings,
   Teacher,
+  TeacherPortalSession,
   TimeSlotSummary,
 } from '../types';
 
@@ -65,6 +67,16 @@ export const api = {
       body: JSON.stringify({ password }),
     }),
   logout: () => request<AuthStatus>('/api/auth/logout', { method: 'POST' }),
+  teacherLogout: () => request<{ authenticated: boolean }>('/api/auth/teacher/logout', { method: 'POST' }),
+  teacherLogin: (name: string, password: string) =>
+    request<{ authenticated: boolean; teacher_id: number; teacher_name: string }>('/api/auth/teacher/login', {
+      method: 'POST',
+      body: JSON.stringify({ name, password }),
+    }),
+  getTeacherAuthStatus: () =>
+    request<{ authenticated: boolean; teacher_id: number | null; teacher_name: string | null }>(
+      '/api/auth/teacher/me'
+    ),
   changePassword: (old_password: string, new_password: string) =>
     request<{ message: string }>('/api/auth/change-password', {
       method: 'POST',
@@ -120,10 +132,16 @@ export const api = {
     email?: string | null;
     max_hours_per_day: number;
     availability: Record<string, string[]>;
+    password?: string;
     is_active?: boolean;
     notes?: string | null;
     assignments?: { course_id: number; section_id: number; combine_group?: string | null }[];
   }) => request<Teacher>('/api/teachers', { method: 'POST', body: JSON.stringify(payload) }),
+  setTeacherPassword: (id: number, password: string) =>
+    request<{ message: string }>(`/api/teachers/${id}/password`, {
+      method: 'PUT',
+      body: JSON.stringify({ password }),
+    }),
   updateTeacher: (
     id: number,
     payload: {
@@ -212,4 +230,9 @@ export const api = {
     }),
   deleteSchedule: (id: number) => request<{ message: string }>(`/api/schedules/${id}`, { method: 'DELETE' }),
   schedulePdfUrl: (id: number, view: 'section' | 'teacher' | 'room') => `/api/schedules/${id}/pdf?view=${view}`,
+
+  // Teacher portal
+  getMySessions: () => request<TeacherPortalSession[]>('/api/me/sessions'),
+  getSessionSuggestions: (sessionId: number) =>
+    request<SessionSuggestion[]>(`/api/me/sessions/${sessionId}/suggestions`),
 };
