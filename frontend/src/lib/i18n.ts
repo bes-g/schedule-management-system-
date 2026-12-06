@@ -9,6 +9,7 @@ export const TRANSLATIONS = {
     nav: {
       dashboard: 'Dashboard',
       rooms: 'Rooms',
+      freeRooms: 'Free rooms',
       courses: 'Courses',
       teachers: 'Teachers',
       sections: 'Sections',

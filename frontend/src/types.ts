@@ -1,6 +1,7 @@
 export type NavPage =
   | 'dashboard'
   | 'rooms'
+  | 'free-rooms'
   | 'courses'
   | 'teachers'
   | 'sections'
@@ -73,6 +74,22 @@ export interface Room {
 export interface RoomsListResponse {
   rooms: Room[];
   room_types: RoomType[];
+}
+
+export interface FreeRoom {
+  id: number;
+  name: string;
+  room_type: string;
+  capacity: number;
+}
+
+export interface FreeRoomsResponse {
+  day: string;
+  time: string;
+  working_days: string[];
+  is_working_day: boolean;
+  message: string | null;
+  rooms: FreeRoom[];
 }
 
 export interface CourseAssignmentBrief {
