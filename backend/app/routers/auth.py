@@ -8,10 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import AdminAccount
-from app.schemas import AuthStatusResponse, ChangePasswordRequest, LoginRequest
+from app.models import AdminAccount, Teacher, TeacherCredential
+from app.schemas import AuthStatusResponse, ChangePasswordRequest, LoginRequest, TeacherLoginRequest
 from app.security import (
     create_session_token,
+    create_teacher_session_token,
     hash_password,
     require_admin,
     verify_password,
@@ -24,10 +25,25 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 @router.get("/me", response_model=AuthStatusResponse)
 def get_auth_status(
     session_token: str | None = Cookie(default=None, alias=settings.SESSION_COOKIE_NAME),
+    db: Session = Depends(get_db),
 ) -> AuthStatusResponse:
-    """Return whether the current browser session holds a valid admin cookie."""
-    username = verify_session_token(session_token)
-    return AuthStatusResponse(authenticated=bool(username), username=username)
+    """Return the role associated with the current browser session."""
+    subject = verify_session_token(session_token)
+    if subject and subject.startswith("teacher:"):
+        try:
+            teacher = db.get(Teacher, int(subject.removeprefix("teacher:")))
+        except ValueError:
+            teacher = None
+        if teacher and teacher.is_active:
+            return AuthStatusResponse(
+                authenticated=True, username=teacher.name, role="teacher", teacher_id=teacher.id
+            )
+        return AuthStatusResponse(authenticated=False)
+    account = db.scalar(select(AdminAccount).where(AdminAccount.username == subject)) if subject else None
+    return AuthStatusResponse(
+        authenticated=account is not None, username=account.username if account else None,
+        role="admin" if account else None,
+    )
 
 
 @router.post("/login", response_model=AuthStatusResponse)
@@ -49,7 +65,29 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
         max_age=settings.SESSION_TTL_SECONDS,
         path="/",
     )
-    return AuthStatusResponse(authenticated=True, username=account.username)
+    return AuthStatusResponse(authenticated=True, username=account.username, role="admin")
+
+
+@router.post("/teacher-login", response_model=AuthStatusResponse)
+def teacher_login(
+    payload: TeacherLoginRequest, response: Response, db: Session = Depends(get_db)
+) -> AuthStatusResponse:
+    """Authenticate a teacher account and set the shared HTTP-only session cookie."""
+    teacher = db.scalar(select(Teacher).where(Teacher.email == payload.email, Teacher.is_active.is_(True)))
+    credential = db.get(TeacherCredential, teacher.id) if teacher else None
+    if not teacher or not credential or not verify_password(payload.password, credential.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid teacher credentials.")
+    response.set_cookie(
+        key=settings.SESSION_COOKIE_NAME,
+        value=create_teacher_session_token(teacher.id),
+        httponly=True,
+        samesite="lax",
+        max_age=settings.SESSION_TTL_SECONDS,
+        path="/",
+    )
+    return AuthStatusResponse(
+        authenticated=True, username=teacher.name, role="teacher", teacher_id=teacher.id
+    )
 
 
 @router.post("/logout", response_model=AuthStatusResponse)
