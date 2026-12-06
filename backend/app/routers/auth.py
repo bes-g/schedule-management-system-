@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -73,7 +73,10 @@ def teacher_login(
     payload: TeacherLoginRequest, response: Response, db: Session = Depends(get_db)
 ) -> AuthStatusResponse:
     """Authenticate a teacher account and set the shared HTTP-only session cookie."""
-    teacher = db.scalar(select(Teacher).where(Teacher.email == payload.email, Teacher.is_active.is_(True)))
+    teacher_email = payload.email.strip().casefold()
+    teacher = db.scalar(
+        select(Teacher).where(func.lower(Teacher.email) == teacher_email, Teacher.is_active.is_(True))
+    )
     credential = db.get(TeacherCredential, teacher.id) if teacher else None
     if not teacher or not credential or not verify_password(payload.password, credential.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid teacher credentials.")

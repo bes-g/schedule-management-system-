@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from app.config import SEED_XLSX_PATH, settings
 from app.database import Base, create_db_engine, get_db
 from app.main import app
-from app.models import Course, Room, Section, Teacher, TimeSlot
+from app.models import Course, Room, ScheduledSession, Section, Teacher, TimeSlot
 from app.services.excel_service import normalize_text, parse_curriculum_workbook
 from app.services.seed_service import seed_database
 
@@ -142,3 +142,94 @@ def test_auth_login_dashboard_and_password_change(client):
     assert test_client.get("/api/dashboard").status_code == 401
     assert test_client.post("/api/auth/login", json={"password": settings.DEFAULT_ADMIN_PASSWORD}).status_code == 401
     assert test_client.post("/api/auth/login", json={"password": "newpass123"}).status_code == 200
+
+
+def test_teacher_requests_decisions_and_private_notifications(client):
+    test_client, SessionMaker = client
+    assert test_client.post("/api/auth/login", json={"password": settings.DEFAULT_ADMIN_PASSWORD}).status_code == 200
+
+    teacher_a = test_client.post(
+        "/api/teachers",
+        json={"name": "Teacher A", "email": "teacher-a@example.edu", "password": "secret-a"},
+    )
+    teacher_b = test_client.post(
+        "/api/teachers",
+        json={"name": "Teacher B", "email": "teacher-b@example.edu", "password": "secret-b"},
+    )
+    assert teacher_a.status_code == teacher_b.status_code == 201
+
+    with SessionMaker() as db:
+        original_sessions = [
+            (s.id, s.day, s.slot_code, s.teacher_id)
+            for s in db.scalars(select(ScheduledSession).order_by(ScheduledSession.id)).all()
+        ]
+
+    assert test_client.post("/api/auth/logout").status_code == 200
+    assert test_client.post(
+        "/api/auth/teacher-login",
+        json={"email": "TEACHER-A@EXAMPLE.EDU", "password": "secret-a"},
+    ).json()["role"] == "teacher"
+    request_a = test_client.post(
+        "/api/me/change-requests", json={"request_text": "Please adjust my class time"}
+    )
+    assert request_a.status_code == 201
+    request_a_id = request_a.json()["id"]
+    assert request_a.json()["status"] == "pending"
+    assert test_client.get("/api/me/change-requests").json()[0]["id"] == request_a_id
+
+    assert test_client.post("/api/auth/logout").status_code == 200
+    assert test_client.post(
+        f"/api/change-requests/{request_a_id}/decision",
+        json={"status": "approved"},
+    ).status_code == 401
+    assert test_client.post(
+        "/api/auth/teacher-login",
+        json={"email": "teacher-b@example.edu", "password": "secret-b"},
+    ).status_code == 200
+    request_b = test_client.post(
+        "/api/me/change-requests", json={"request_text": "A different request"}
+    )
+    assert request_b.status_code == 201
+    assert [r["id"] for r in test_client.get("/api/me/change-requests").json()] == [request_b.json()["id"]]
+    assert test_client.get("/api/me/notifications").json() == []
+    assert test_client.post(
+        f"/api/me/notifications/{request_a_id}/read"
+    ).status_code == 404
+
+    assert test_client.post("/api/auth/logout").status_code == 200
+    assert test_client.post("/api/auth/login", json={"password": settings.DEFAULT_ADMIN_PASSWORD}).status_code == 200
+    decision = test_client.post(
+        f"/api/change-requests/{request_a_id}/decision",
+        json={"status": "approved", "note": "The change is approved."},
+    )
+    assert decision.status_code == 200
+    assert decision.json()["status"] == "approved"
+    assert decision.json()["note"] == "The change is approved."
+
+    assert test_client.post("/api/auth/logout").status_code == 200
+    assert test_client.post(
+        "/api/auth/teacher-login",
+        json={"email": "teacher-a@example.edu", "password": "secret-a"},
+    ).status_code == 200
+    notices = test_client.get("/api/me/notifications").json()
+    assert len(notices) == 1
+    assert notices[0]["type"] == "change_request_decision"
+    assert notices[0]["change_request_id"] == request_a_id
+    assert notices[0]["status"] == "approved"
+    assert notices[0]["note"] == "The change is approved."
+    assert notices[0]["is_read"] is False
+    assert test_client.post(f"/api/me/notifications/{notices[0]['id']}/read").json()["is_read"] is True
+    assert test_client.post("/api/auth/logout").status_code == 200
+    test_client.post(
+        "/api/auth/teacher-login",
+        json={"email": "teacher-a@example.edu", "password": "secret-a"},
+    )
+    assert test_client.get("/api/me/notifications").json()[0]["is_read"] is True
+    assert test_client.get("/api/me/change-requests").json()[0]["note"] == "The change is approved."
+
+    with SessionMaker() as db:
+        current_sessions = [
+            (s.id, s.day, s.slot_code, s.teacher_id)
+            for s in db.scalars(select(ScheduledSession).order_by(ScheduledSession.id)).all()
+        ]
+    assert current_sessions == original_sessions

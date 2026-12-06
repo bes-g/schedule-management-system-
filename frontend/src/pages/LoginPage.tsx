@@ -557,6 +557,9 @@ export function LoginPage({ onSuccess, onViewPublic }: LoginPageProps) {
         >
           Student or staff? View the timetable
         </a>
+        <a className={styles.alt} href="/teacher">
+          Teacher? Sign in to manage change requests
+        </a>
       </main>
     </div>
   );

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
@@ -120,16 +120,17 @@ def create_teacher(
 ) -> TeacherOut:
     """Create a new teacher profile with availability and optional course/section assignments."""
     name = payload.name.strip()
+    email = payload.email.strip().casefold() if payload.email else None
     if db.scalar(select(Teacher).where(Teacher.name == name)):
         raise HTTPException(status_code=409, detail=f"Teacher '{name}' already exists.")
-    if payload.password and not payload.email:
+    if payload.password and not email:
         raise HTTPException(status_code=400, detail="An email is required when setting a teacher password.")
-    if payload.email and db.scalar(select(Teacher).where(Teacher.email == payload.email)):
+    if email and db.scalar(select(Teacher).where(func.lower(Teacher.email) == email)):
         raise HTTPException(status_code=409, detail="A teacher with this email already exists.")
     avail = payload.availability if payload.availability is not None else DEFAULT_TEACHER_AVAILABILITY
     teacher = Teacher(
         name=name,
-        email=payload.email,
+        email=email,
         max_hours_per_day=payload.max_hours_per_day,
         availability_json=json.dumps(avail),
         is_preset=False,
@@ -182,12 +183,13 @@ def update_teacher(
             raise HTTPException(status_code=409, detail=f"Teacher '{new_name}' already exists.")
         teacher.name = new_name
     if payload.email is not None:
+        email = payload.email.strip().casefold()
         duplicate_email = db.scalar(
-            select(Teacher).where(Teacher.email == payload.email, Teacher.id != teacher_id)
+            select(Teacher).where(func.lower(Teacher.email) == email, Teacher.id != teacher_id)
         )
         if duplicate_email:
             raise HTTPException(status_code=409, detail="A teacher with this email already exists.")
-        teacher.email = payload.email
+        teacher.email = email
     if payload.password is not None:
         if not teacher.email:
             raise HTTPException(status_code=400, detail="An email is required when setting a teacher password.")

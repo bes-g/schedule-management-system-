@@ -11,6 +11,26 @@ export type NavPage =
 export interface AuthStatus {
   authenticated: boolean;
   username: string | null;
+  role?: 'admin' | 'teacher' | null;
+  teacher_id?: number | null;
+}
+
+export interface ChangeRequest {
+  id: number;
+  request_text: string;
+  status: 'pending' | 'approved' | 'rejected' | string;
+  note: string | null;
+  created_at: string;
+}
+
+export interface TeacherNotification {
+  id: number;
+  type: string;
+  change_request_id: number;
+  status: string;
+  note: string | null;
+  is_read: boolean;
+  created_at: string;
 }
 
 export interface TimeSlotSummary {
