@@ -4,6 +4,7 @@ import { Layout, type SoftTheme } from './components/Layout';
 import { api } from './lib/api';
 import { CoursesPage } from './pages/CoursesPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { FreeRoomsPage } from './pages/FreeRoomsPage';
 import { GeneratePage } from './pages/GeneratePage';
 import { LoginPage } from './pages/LoginPage';
 import { PublicPortalPage } from './pages/PublicPortalPage';
@@ -25,6 +26,10 @@ export default function App() {
     if (typeof window === 'undefined') return false;
     return window.location.hash === '#view' || window.location.pathname === '/view';
   });
+  const [freeRoomsPreview, setFreeRoomsPreview] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hash === '#free-rooms' || window.location.pathname === '/free-rooms';
+  });
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
   const [changePwOpen, setChangePwOpen] = useState<boolean>(false);
 
@@ -32,6 +37,7 @@ export default function App() {
     const syncPublicHash = () => {
       const wantsView = window.location.hash === '#view' || window.location.pathname === '/view';
       setPublicPreview(wantsView);
+      setFreeRoomsPreview(window.location.hash === '#free-rooms' || window.location.pathname === '/free-rooms');
     };
     window.addEventListener('hashchange', syncPublicHash);
     return () => window.removeEventListener('hashchange', syncPublicHash);
@@ -95,8 +101,9 @@ export default function App() {
   async function handleLoginSuccess() {
     setAuthenticated(true);
     setPublicPreview(false);
+    setFreeRoomsPreview(false);
     setActivePage('dashboard');
-    if (window.location.hash === '#view') {
+    if (window.location.hash === '#view' || window.location.hash === '#free-rooms') {
       window.history.replaceState(null, '', window.location.pathname || '/');
     }
     await loadDashboard();
@@ -107,6 +114,7 @@ export default function App() {
     setAuthenticated(false);
     setDashboard(null);
     setPublicPreview(false);
+    setFreeRoomsPreview(false);
     if (window.location.hash === '#view') {
       window.history.replaceState(null, '', window.location.pathname || '/');
     }
@@ -141,6 +149,27 @@ export default function App() {
             window.history.replaceState(null, '', window.location.pathname || '/');
           }
         }}
+        onViewFreeRooms={() => {
+          setPublicPreview(false);
+          setFreeRoomsPreview(true);
+          window.history.pushState(null, '', '#free-rooms');
+        }}
+      />
+    );
+  }
+
+  if (freeRoomsPreview) {
+    return (
+      <FreeRoomsPage
+        onBack={() => {
+          setFreeRoomsPreview(false);
+          if (authenticated) {
+            window.history.replaceState(null, '', window.location.pathname || '/');
+          } else {
+            setPublicPreview(true);
+            window.history.replaceState(null, '', '#view');
+          }
+        }}
       />
     );
   }
@@ -149,6 +178,10 @@ export default function App() {
     return (
       <LoginPage
         onSuccess={handleLoginSuccess}
+        onViewFreeRooms={() => {
+          setFreeRoomsPreview(true);
+          window.history.pushState(null, '', '#free-rooms');
+        }}
         onViewPublic={() => {
           void loadPublic();
           setPublicPreview(true);
@@ -184,6 +217,7 @@ export default function App() {
           />
         )}
         {activePage === 'rooms' && <RoomsPage onDataChanged={() => void loadDashboard()} />}
+        {activePage === 'free-rooms' && <FreeRoomsPage />}
         {activePage === 'courses' && <CoursesPage onDataChanged={() => void loadDashboard()} />}
         {activePage === 'teachers' && <TeachersPage onDataChanged={() => void loadDashboard()} />}
         {activePage === 'sections' && (

@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalendarRange, Clock, Lock, Moon, Sparkles, Sun } from 'lucide-react';
+import { Building2, CalendarRange, Clock, Lock, Moon, Sparkles, Sun } from 'lucide-react';
 import { TimetableGrid } from '../components/TimetableGrid';
 import type { PublishedSchedule } from '../types';
 
@@ -11,6 +11,7 @@ interface PublicPortalPageProps {
   isAdminAuthenticated: boolean;
   onOpenLogin: () => void;
   onBackToAdmin: () => void;
+  onViewFreeRooms: () => void;
 }
 
 const DAY_NAMES: Record<string, string> = {
@@ -31,6 +32,7 @@ export function PublicPortalPage({
   isAdminAuthenticated,
   onOpenLogin,
   onBackToAdmin,
+  onViewFreeRooms,
 }: PublicPortalPageProps) {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
@@ -51,6 +53,14 @@ export function PublicPortalPage({
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onViewFreeRooms}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              <span>Free rooms</span>
+            </button>
             <button
               type="button"
               onClick={onToggleDark}

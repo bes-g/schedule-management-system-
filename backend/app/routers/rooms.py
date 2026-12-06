@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import re
+from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import AdminAccount, Room, RoomType
+from app.models import AdminAccount, AppSetting, Room, RoomType, Schedule, ScheduledSession
 from app.schemas import (
+    FreeRoomOut,
+    FreeRoomsResponse,
     RoomCreate,
     RoomOut,
     RoomsListResponse,
@@ -20,9 +24,19 @@ from app.schemas import (
 )
 from app.security import require_admin
 from app.services.schedule_state import mark_schedules_stale
-from app.services.seed_service import reset_rooms_to_preset
+from app.services.seed_service import DEFAULT_WORKING_DAYS, reset_rooms_to_preset
 
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
+
+DAY_NAMES = {
+    "mon": "Monday",
+    "tue": "Tuesday",
+    "wed": "Wednesday",
+    "thu": "Thursday",
+    "fri": "Friday",
+    "sat": "Saturday",
+    "sun": "Sunday",
+}
 
 
 def _normalize_slug(raw: str) -> str:
@@ -30,6 +44,63 @@ def _normalize_slug(raw: str) -> str:
     if not slug:
         raise HTTPException(status_code=400, detail="Invalid room type identifier.")
     return slug
+
+
+@router.get("/free", response_model=FreeRoomsResponse)
+def list_free_rooms(
+    day: str | None = Query(default=None),
+    time: str | None = Query(default=None, pattern=r"^[0-9]{2}:[0-9]{2}$"),
+    db: Session = Depends(get_db),
+) -> FreeRoomsResponse:
+    """Return active rooms not in use by a published session at the requested moment."""
+    now = datetime.now().astimezone()
+    selected_day = (day if day is not None else tuple(DAY_NAMES)[now.weekday()]).strip().lower()
+    selected_time = time if time is not None else now.strftime("%H:%M")
+    if selected_day not in DAY_NAMES:
+        raise HTTPException(status_code=400, detail="Day must be a weekday name such as 'mon' or 'tue'.")
+    try:
+        hour, minute = map(int, selected_time.split(":"))
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Time must be a valid HH:MM value.") from exc
+
+    setting = db.get(AppSetting, "working_days")
+    try:
+        working_days = json.loads(setting.value_json) if setting else DEFAULT_WORKING_DAYS
+    except json.JSONDecodeError:
+        working_days = DEFAULT_WORKING_DAYS
+    if not isinstance(working_days, list):
+        working_days = DEFAULT_WORKING_DAYS
+
+    booked_room_ids = (
+        select(ScheduledSession.room_id)
+        .join(Schedule, ScheduledSession.schedule_id == Schedule.id)
+        .where(
+            Schedule.status == "published",
+            ScheduledSession.day == selected_day,
+            ScheduledSession.room_id.is_not(None),
+            ScheduledSession.start_time <= selected_time,
+            ScheduledSession.end_time > selected_time,
+        )
+    )
+    rooms = db.scalars(
+        select(Room)
+        .where(Room.is_active.is_(True), Room.id.not_in(booked_room_ids))
+        .order_by(Room.room_type, Room.name)
+    ).all()
+    is_working_day = selected_day in working_days
+    return FreeRoomsResponse(
+        day=selected_day,
+        time=selected_time,
+        working_days=working_days,
+        is_working_day=is_working_day,
+        message=None if is_working_day else f"{DAY_NAMES[selected_day]} is not a working day.",
+        rooms=[
+            FreeRoomOut(id=room.id, name=room.name, room_type=room.room_type, capacity=room.capacity)
+            for room in rooms
+        ],
+    )
 
 
 def ensure_room_type(db: Session, slug_raw: str) -> str:

@@ -134,6 +134,22 @@ class RoomsListResponse(BaseModel):
     room_types: list[RoomTypeOut]
 
 
+class FreeRoomOut(BaseModel):
+    id: int
+    name: str
+    room_type: str
+    capacity: int
+
+
+class FreeRoomsResponse(BaseModel):
+    day: str
+    time: str
+    working_days: list[str]
+    is_working_day: bool
+    message: str | None = None
+    rooms: list[FreeRoomOut]
+
+
 # --- Courses & Excel Import ---
 
 class CourseAssignmentBrief(BaseModel):

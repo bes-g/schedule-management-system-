@@ -12,6 +12,7 @@ import {
 interface LoginPageProps {
   onSuccess: () => void | Promise<void>;
   onViewPublic: () => void;
+  onViewFreeRooms: () => void;
 }
 
 interface TickSpec {
@@ -67,7 +68,7 @@ function buildDialTicks(): TickSpec[] {
   return out;
 }
 
-export function LoginPage({ onSuccess, onViewPublic }: LoginPageProps) {
+export function LoginPage({ onSuccess, onViewPublic, onViewFreeRooms }: LoginPageProps) {
   const uid = useId().replace(/:/g, '');
   const gsId = `cs-gs-${uid}`;
   const gbId = `cs-gb-${uid}`;
@@ -556,6 +557,16 @@ export function LoginPage({ onSuccess, onViewPublic }: LoginPageProps) {
           }}
         >
           Student or staff? View the timetable
+        </a>
+        <a
+          className={styles.alt}
+          href="#free-rooms"
+          onClick={(e) => {
+            e.preventDefault();
+            onViewFreeRooms();
+          }}
+        >
+          Teacher? Check free rooms
         </a>
       </main>
     </div>

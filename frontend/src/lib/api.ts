@@ -5,6 +5,7 @@ import type {
   EctsRule,
   ExcelCommitResponse,
   ExcelPreviewResponse,
+  FreeRoomsResponse,
   GenerateScheduleResponse,
   PublishedSchedule,
   Room,
@@ -77,6 +78,12 @@ export const api = {
 
   // Rooms
   getRooms: () => request<RoomsListResponse>('/api/rooms'),
+  getFreeRooms: (params: { day?: string; time?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.day) qs.set('day', params.day);
+    if (params.time) qs.set('time', params.time);
+    return request<FreeRoomsResponse>(`/api/rooms/free${qs.size ? `?${qs}` : ''}`);
+  },
   createRoom: (payload: { name: string; room_type: string; capacity: number; is_active?: boolean; notes?: string }) =>
     request<Room>('/api/rooms', { method: 'POST', body: JSON.stringify(payload) }),
   updateRoom: (id: number, payload: Partial<Room>) =>

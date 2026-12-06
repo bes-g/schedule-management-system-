@@ -4,6 +4,7 @@ import {
   BookOpen,
   Building2,
   CalendarCheck2,
+  Clock3,
   GraduationCap,
   HelpCircle,
   LayoutDashboard,
@@ -38,11 +39,12 @@ interface LayoutProps {
 
 const MENU_ITEMS: {
   id: NavPage;
-  labelKey: 'dashboard' | 'rooms' | 'courses' | 'teachers' | 'sections' | 'generate' | 'schedules';
+  labelKey: 'dashboard' | 'rooms' | 'freeRooms' | 'courses' | 'teachers' | 'sections' | 'generate' | 'schedules';
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'dashboard', labelKey: 'dashboard', icon: LayoutDashboard },
   { id: 'rooms', labelKey: 'rooms', icon: Building2 },
+  { id: 'free-rooms', labelKey: 'freeRooms', icon: Clock3 },
   { id: 'courses', labelKey: 'courses', icon: BookOpen },
   { id: 'teachers', labelKey: 'teachers', icon: Users },
   { id: 'sections', labelKey: 'sections', icon: GraduationCap },
