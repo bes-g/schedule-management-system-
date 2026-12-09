@@ -313,6 +313,82 @@ def test_excel_import_preview_validation_merge_and_export(admin_client):
     assert "MEng3999" in codes
 
 
+def test_named_semesters_activate_without_removing_catalog(admin_client):
+    client, _session_maker = admin_client
+
+    dashboard = client.get("/api/dashboard")
+    assert dashboard.status_code == 200
+    assert dashboard.json()["active_semester_name"]
+
+    courses_before = client.get("/api/courses")
+    schedules_before = client.get("/api/schedules")
+    assert courses_before.status_code == 200
+    assert schedules_before.status_code == 200
+    course_count = len(courses_before.json())
+    schedule_count = len(schedules_before.json())
+
+    created = client.post(
+        "/api/semesters",
+        json={"name": "2018 E.C. Semester 2", "academic_year": 2026, "term": 2},
+    )
+    assert created.status_code == 201
+    created_body = created.json()
+    assert created_body["start_date"] is None
+    assert created_body["end_date"] is None
+    assert created_body["is_active"] is False
+
+    activated = client.post(f"/api/semesters/{created_body['id']}/activate")
+    assert activated.status_code == 200
+    assert activated.json()["is_active"] is True
+
+    listing = client.get("/api/semesters")
+    assert listing.status_code == 200
+    active_rows = [row for row in listing.json() if row["is_active"]]
+    assert len(active_rows) == 1
+    assert active_rows[0]["id"] == created_body["id"]
+
+    dash_after = client.get("/api/dashboard").json()
+    assert dash_after["academic_year"] == 2026
+    assert dash_after["semester"] == 2
+    assert dash_after["active_semester_name"] == "2018 E.C. Semester 2"
+    assert len(client.get("/api/courses").json()) == course_count
+    assert len(client.get("/api/schedules").json()) == schedule_count
+
+    second = client.post(
+        "/api/semesters",
+        json={
+            "name": "2019 E.C. Semester 1",
+            "academic_year": 2027,
+            "term": 1,
+            "start_date": None,
+            "end_date": None,
+        },
+    )
+    assert second.status_code == 201
+    switched = client.post(f"/api/semesters/{second.json()['id']}/activate")
+    assert switched.status_code == 200
+
+    by_id = {row["id"]: row for row in client.get("/api/semesters").json()}
+    assert by_id[second.json()["id"]]["is_active"] is True
+    assert by_id[created_body["id"]]["is_active"] is False
+    dash_switched = client.get("/api/dashboard").json()
+    assert dash_switched["academic_year"] == 2027
+    assert dash_switched["semester"] == 1
+
+    rejected = client.post(
+        "/api/semesters",
+        json={
+            "name": "Bad dates",
+            "academic_year": 2025,
+            "term": 1,
+            "start_date": "2026-06-01",
+            "end_date": "2026-01-01",
+        },
+    )
+    assert rejected.status_code == 400
+    assert client.get("/api/dashboard").status_code == 200
+
+
 def test_semester1_generation_and_legacy_schedule_pdf(admin_client):
     client, SessionMaker = admin_client
 

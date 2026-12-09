@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -318,6 +318,32 @@ class MutationWarningResponse(BaseModel):
 
 # --- Dashboard & Public ---
 
+class SemesterCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    academic_year: int = Field(..., ge=2000, le=2100)
+    term: int = Field(..., ge=1, le=2)
+    start_date: date | None = None
+    end_date: date | None = None
+
+
+class SemesterUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    academic_year: int | None = Field(default=None, ge=2000, le=2100)
+    term: int | None = Field(default=None, ge=1, le=2)
+    start_date: date | None = None
+    end_date: date | None = None
+
+
+class SemesterOut(BaseModel):
+    id: int
+    name: str
+    academic_year: int
+    term: int
+    start_date: date | None = None
+    end_date: date | None = None
+    is_active: bool
+
+
 class DashboardSummaryResponse(BaseModel):
     total_rooms: int
     active_rooms: int
@@ -332,6 +358,7 @@ class DashboardSummaryResponse(BaseModel):
     published_schedule_id: int | None
     academic_year: int
     semester: int
+    active_semester_name: str | None = None
     working_days: list[str]
     ects_mapping: dict[str, Any]
     time_slots: list[TimeSlotSummary]

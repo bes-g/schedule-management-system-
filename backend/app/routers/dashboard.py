@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import AdminAccount, AppSetting, Course, Room, Schedule, Section, Teacher, TimeSlot
+from app.models import AdminAccount, AppSetting, Course, Room, Schedule, Section, Semester, Teacher, TimeSlot
 from app.schemas import DashboardSummaryResponse, TimeSlotSummary
 from app.security import require_admin
 
@@ -58,6 +58,7 @@ def get_dashboard_summary(
     )
 
     academic = _read_setting(db, "academic_config", {"academic_year": 2025, "semester": 2})
+    active_semester = db.scalar(select(Semester).where(Semester.is_active.is_(True)).limit(1))
     working_days = _read_setting(db, "working_days", ["mon", "tue", "wed", "thu", "fri"])
     ects_mapping = _read_setting(db, "ects_mapping", {})
     setup_status = _read_setting(db, "setup_status", {"completed": False})
@@ -77,6 +78,7 @@ def get_dashboard_summary(
         published_schedule_id=published.id if published else None,
         academic_year=int(academic.get("academic_year", 2025)),
         semester=int(academic.get("semester", 2)),
+        active_semester_name=active_semester.name if active_semester else None,
         working_days=working_days,
         ects_mapping=ects_mapping,
         time_slots=[

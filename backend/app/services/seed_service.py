@@ -20,6 +20,7 @@ from app.models import (
     ScheduledSession,
     ScheduledSessionSection,
     Section,
+    Semester,
     Teacher,
     TimeSlot,
 )
@@ -171,6 +172,32 @@ def seed_settings_and_slots(db: Session) -> None:
     for key, val in defaults.items():
         if db.get(AppSetting, key) is None:
             db.add(AppSetting(key=key, value_json=json.dumps(val)))
+
+
+def seed_semesters(db: Session) -> None:
+    """Insert one active semester from academic_config when the table is empty."""
+    existing = db.scalar(select(Semester.id).limit(1))
+    if existing is not None:
+        return
+    year = 2025
+    term = 2
+    row = db.get(AppSetting, "academic_config")
+    if row is not None:
+        try:
+            loaded = json.loads(row.value_json)
+            if isinstance(loaded, dict):
+                year = int(loaded.get("academic_year", year))
+                term = int(loaded.get("semester", term))
+        except (json.JSONDecodeError, TypeError, ValueError):
+            year, term = 2025, 2
+    db.add(
+        Semester(
+            name=f"{year}/{year + 1} Semester {term}",
+            academic_year=year,
+            term=term,
+            is_active=True,
+        )
+    )
 
 
 def seed_admin_account(db: Session) -> None:
@@ -400,6 +427,7 @@ def seed_database(db: Session) -> None:
     seed_admin_account(db)
     seed_room_types_and_rooms(db)
     seed_settings_and_slots(db)
+    seed_semesters(db)
     seed_sections(db)
     seed_curriculum_and_teachers(db)
     seed_legacy_schedule(db)

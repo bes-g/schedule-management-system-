@@ -45,10 +45,21 @@ export interface DashboardSummary {
   published_schedule_id: number | null;
   academic_year: number;
   semester: number;
+  active_semester_name?: string | null;
   working_days: string[];
   ects_mapping: Record<string, EctsRule>;
   time_slots: TimeSlotSummary[];
   setup_completed: boolean;
+}
+
+export interface SemesterRecord {
+  id: number;
+  name: string;
+  academic_year: number;
+  term: number;
+  start_date: string | null;
+  end_date: string | null;
+  is_active: boolean;
 }
 
 export interface RoomType {

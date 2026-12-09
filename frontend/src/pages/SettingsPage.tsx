@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, KeyRound, Plus, RotateCcw, Save, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import type { EctsRule, SystemSettings, TimeSlotSummary } from '../types';
+import type { EctsRule, SemesterRecord, SystemSettings, TimeSlotSummary } from '../types';
 
 const ALL_DAYS = [
   { id: 'mon', label: 'Monday' },
@@ -24,6 +24,12 @@ export function SettingsPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [semesters, setSemesters] = useState<SemesterRecord[]>([]);
+  const [semName, setSemName] = useState('');
+  const [semYear, setSemYear] = useState(2025);
+  const [semTerm, setSemTerm] = useState(2);
+  const [semStart, setSemStart] = useState('');
+  const [semEnd, setSemEnd] = useState('');
 
   // New slot form
   const [slotCode, setSlotCode] = useState('');
@@ -41,12 +47,50 @@ export function SettingsPage({
   async function load() {
     setLoading(true);
     try {
-      const res = await api.getSettings();
+      const [res, semesterRows] = await Promise.all([api.getSettings(), api.getSemesters()]);
       setCfg(res);
+      setSemesters(semesterRows);
+      setSemYear(res.academic_year);
+      setSemTerm(res.semester);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load settings.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleCreateSemester(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await api.createSemester({
+        name: semName.trim(),
+        academic_year: semYear,
+        term: semTerm,
+        start_date: semStart || null,
+        end_date: semEnd || null,
+      });
+      setSemName('');
+      setSemStart('');
+      setSemEnd('');
+      setNotice('Semester created. Activate it when this term should be the current one.');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not create the semester.');
+    }
+  }
+
+  async function handleActivateSemester(id: number) {
+    setError(null);
+    setNotice(null);
+    try {
+      const active = await api.activateSemester(id);
+      setNotice(`${active.name} is now the active semester.`);
+      await load();
+      onDataChanged?.();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not activate the semester.');
     }
   }
 
@@ -312,6 +356,112 @@ export function SettingsPage({
             <span>Auto-combine compatible sections when room capacity allows</span>
           </label>
         </div>
+
+        <form onSubmit={handleCreateSemester} className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <h3 className="text-xs font-semibold text-slate-900 dark:text-white">Semesters</h3>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Activating a semester sets the academic year and term above. Courses and schedules stay in place.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-5">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Name</label>
+              <input
+                value={semName}
+                onChange={(e) => setSemName(e.target.value)}
+                required
+                placeholder="2018 E.C. Semester 2"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Year</label>
+              <input
+                type="number"
+                min={2000}
+                max={2100}
+                value={semYear}
+                onChange={(e) => setSemYear(Number(e.target.value))}
+                required
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Term</label>
+              <select
+                value={semTerm}
+                onChange={(e) => setSemTerm(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              >
+                <option value={1}>Semester 1</option>
+                <option value={2}>Semester 2</option>
+              </select>
+            </div>
+            <div className="flex items-end">
+              <button
+                type="submit"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add semester</span>
+              </button>
+            </div>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Start date (optional)
+              </label>
+              <input
+                type="date"
+                value={semStart}
+                onChange={(e) => setSemStart(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                End date (optional)
+              </label>
+              <input
+                type="date"
+                value={semEnd}
+                onChange={(e) => setSemEnd(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
+          </div>
+          <ul className="mt-4 space-y-2">
+            {semesters.map((semester) => (
+              <li
+                key={semester.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-700"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">{semester.name}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {semester.academic_year}/{semester.academic_year + 1} · Semester {semester.term}
+                    {semester.start_date || semester.end_date
+                      ? ` · ${semester.start_date || '…'} to ${semester.end_date || '…'}`
+                      : ''}
+                  </p>
+                </div>
+                {semester.is_active ? (
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                    Active
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleActivateSemester(semester.id)}
+                    className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
+                  >
+                    Set active
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </form>
       </section>
 
       {/* Time Slots Editor */}

@@ -330,6 +330,10 @@ export function DashboardPage({ data, loading, onNavigate }: DashboardPageProps)
             {t.dashboard.title}
           </h1>
           <p className="mt-0.5 text-[14px] text-[var(--soft-muted)]">{t.dashboard.subtitle}</p>
+          <p className="mt-1 text-[13px] font-medium text-[var(--soft-muted)]">
+            {data.academic_year}/{data.academic_year + 1} · Semester {data.semester}
+            {data.active_semester_name ? ` · ${data.active_semester_name}` : ''}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

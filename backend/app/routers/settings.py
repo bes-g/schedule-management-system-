@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import AdminAccount, AppSetting, TimeSlot
+from app.models import AdminAccount, AppSetting, Semester, TimeSlot
 from app.schemas import (
     EctsRuleSchema,
     GeneralSettingsUpdate,
@@ -159,6 +159,10 @@ def update_general_settings(
         setup = _read_json_setting(db, "setup_status", {"completed": False, "current_step": 1})
         setup["completed"] = payload.setup_completed
         _write_json_setting(db, "setup_status", setup)
+
+    for active in db.scalars(select(Semester).where(Semester.is_active.is_(True))).all():
+        active.academic_year = payload.academic_year
+        active.term = payload.semester
 
     mark_schedules_stale(db, "Working days or academic term settings changed.")
     db.commit()

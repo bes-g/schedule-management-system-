@@ -14,6 +14,7 @@ import type {
   ScheduledSession,
   ScheduleSummary,
   Section,
+  SemesterRecord,
   SystemSettings,
   Teacher,
   TimeSlotSummary,
@@ -160,6 +161,28 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+
+  // Semesters
+  getSemesters: () => request<SemesterRecord[]>('/api/semesters'),
+  createSemester: (payload: {
+    name: string;
+    academic_year: number;
+    term: number;
+    start_date?: string | null;
+    end_date?: string | null;
+  }) => request<SemesterRecord>('/api/semesters', { method: 'POST', body: JSON.stringify(payload) }),
+  updateSemester: (
+    id: number,
+    payload: {
+      name?: string;
+      academic_year?: number;
+      term?: number;
+      start_date?: string | null;
+      end_date?: string | null;
+    }
+  ) => request<SemesterRecord>(`/api/semesters/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  activateSemester: (id: number) =>
+    request<SemesterRecord>(`/api/semesters/${id}/activate`, { method: 'POST' }),
 
   // Settings
   getSettings: () => request<SystemSettings>('/api/settings'),
