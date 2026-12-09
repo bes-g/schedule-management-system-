@@ -25,6 +25,11 @@ export function SchedulesPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showDraftForm, setShowDraftForm] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [draftYear, setDraftYear] = useState(2025);
+  const [draftSemester, setDraftSemester] = useState(2);
+  const [savingDraft, setSavingDraft] = useState(false);
 
   async function loadList() {
     setLoading(true);
@@ -65,6 +70,45 @@ export function SchedulesPage({
       onDataChanged?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Publish failed.');
+    }
+  }
+
+  async function handleUnpublish(id: number) {
+    setError(null);
+    try {
+      const res = await api.unpublishSchedule(id);
+      setNotice(res.message);
+      await loadList();
+      if (selected && selected.id === id) {
+        setSelected({ ...selected, status: 'draft' });
+      }
+      onDataChanged?.();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unpublish failed.');
+    }
+  }
+
+  async function handleCreateDraft(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setSavingDraft(true);
+    try {
+      const created = await api.createDraftSchedule({
+        name: draftName.trim(),
+        academic_year: draftYear,
+        semester: draftSemester,
+      });
+      const detail = await api.getScheduleDetail(created.id);
+      setNotice(`Created draft '${created.name}'.`);
+      setShowDraftForm(false);
+      setDraftName('');
+      setSelected(detail);
+      await loadList();
+      onDataChanged?.();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not create the draft.');
+    } finally {
+      setSavingDraft(false);
     }
   }
 
@@ -155,10 +199,14 @@ export function SchedulesPage({
                 <span>Publish to Portal</span>
               </button>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+              <button
+                type="button"
+                onClick={() => void handleUnpublish(selected.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+              >
                 <Globe className="h-3.5 w-3.5" />
-                <span>Published</span>
-              </span>
+                <span>Unpublish</span>
+              </button>
             )}
             <button
               type="button"
@@ -226,14 +274,70 @@ export function SchedulesPage({
             Browse generated timetables and imported reference schedules, print on A4 landscape, download PDF, or publish.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('generate')}
-          className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
-        >
-          + Generate New Schedule
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowDraftForm((open) => !open)}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            New draft
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('generate')}
+            className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+          >
+            + Generate New Schedule
+          </button>
+        </div>
       </div>
+
+      {showDraftForm && (
+        <form
+          onSubmit={(event) => void handleCreateDraft(event)}
+          className="grid gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card sm:grid-cols-[1fr_8rem_8rem_auto] sm:items-end dark:border-slate-800 dark:bg-slate-900"
+        >
+          <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+            Name
+            <input
+              value={draftName}
+              onChange={(event) => setDraftName(event.target.value)}
+              required
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+            Year
+            <input
+              type="number"
+              min={2000}
+              max={2100}
+              value={draftYear}
+              onChange={(event) => setDraftYear(Number(event.target.value))}
+              required
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+            Term
+            <select
+              value={draftSemester}
+              onChange={(event) => setDraftSemester(Number(event.target.value))}
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+            >
+              <option value={1}>Semester 1</option>
+              <option value={2}>Semester 2</option>
+            </select>
+          </label>
+          <button
+            type="submit"
+            disabled={savingDraft}
+            className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+          >
+            {savingDraft ? 'Creating...' : 'Create draft'}
+          </button>
+        </form>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
@@ -269,9 +373,16 @@ export function SchedulesPage({
                       {s.name}
                     </h3>
                     {s.status === 'published' && (
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                        Published
-                      </span>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleUnpublish(s.id);
+                        }}
+                        className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300"
+                      >
+                        Unpublish
+                      </button>
                     )}
                     {s.is_stale && (
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">

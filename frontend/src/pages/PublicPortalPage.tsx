@@ -92,11 +92,11 @@ export function PublicPortalPage({
               <CalendarRange className="h-7 w-7" />
             </div>
             <h2 className="mt-4 text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-              No Published Timetable Yet
+              Nothing Is Published
             </h2>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              Once an administrator generates and publishes a schedule for the semester, students and instructors can
-              view and print section, teacher, and room timetables right here.
+              Nothing is published right now. Students and instructors can view and print the timetable here after an
+              administrator publishes a schedule.
             </p>
 
             <div className="mt-6 rounded-2xl border border-slate-200/70 bg-slate-50/70 p-4 text-left dark:border-slate-800 dark:bg-slate-950/60">

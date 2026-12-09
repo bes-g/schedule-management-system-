@@ -11,6 +11,7 @@ export const TRANSLATIONS = {
       rooms: 'Rooms',
       courses: 'Courses',
       teachers: 'Teachers',
+      users: 'Users',
       sections: 'Sections',
       generate: 'Generate',
       schedules: 'Schedules',

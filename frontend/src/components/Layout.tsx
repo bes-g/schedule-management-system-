@@ -14,6 +14,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
@@ -38,13 +39,14 @@ interface LayoutProps {
 
 const MENU_ITEMS: {
   id: NavPage;
-  labelKey: 'dashboard' | 'rooms' | 'courses' | 'teachers' | 'sections' | 'generate' | 'schedules';
+  labelKey: 'dashboard' | 'rooms' | 'courses' | 'teachers' | 'users' | 'sections' | 'generate' | 'schedules';
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'dashboard', labelKey: 'dashboard', icon: LayoutDashboard },
   { id: 'rooms', labelKey: 'rooms', icon: Building2 },
   { id: 'courses', labelKey: 'courses', icon: BookOpen },
   { id: 'teachers', labelKey: 'teachers', icon: Users },
+  { id: 'users', labelKey: 'users', icon: UserRound },
   { id: 'sections', labelKey: 'sections', icon: GraduationCap },
   { id: 'generate', labelKey: 'generate', icon: Sparkles },
   { id: 'schedules', labelKey: 'schedules', icon: CalendarCheck2 },

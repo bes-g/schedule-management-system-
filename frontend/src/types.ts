@@ -3,10 +3,27 @@ export type NavPage =
   | 'rooms'
   | 'courses'
   | 'teachers'
+  | 'users'
   | 'sections'
   | 'generate'
   | 'schedules'
   | 'settings';
+
+export interface AppUser {
+  id: number;
+  name: string;
+  email: string;
+  role: 'admin' | 'teacher' | 'student' | string;
+  is_active: boolean;
+  section_id: number | null;
+  section_name: string | null;
+  temporary_password?: string;
+}
+
+export interface BulkUserResult {
+  created: AppUser[];
+  errors: { row: number; message: string }[];
+}
 
 export interface AuthStatus {
   authenticated: boolean;

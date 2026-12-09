@@ -12,6 +12,7 @@ import { SchedulesPage } from './pages/SchedulesPage';
 import { SectionsPage } from './pages/SectionsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TeachersPage } from './pages/TeachersPage';
+import { UsersPage } from './pages/UsersPage';
 import type { DashboardSummary, NavPage, PublishedSchedule } from './types';
 
 export default function App() {
@@ -186,6 +187,7 @@ export default function App() {
         {activePage === 'rooms' && <RoomsPage onDataChanged={() => void loadDashboard()} />}
         {activePage === 'courses' && <CoursesPage onDataChanged={() => void loadDashboard()} />}
         {activePage === 'teachers' && <TeachersPage onDataChanged={() => void loadDashboard()} />}
+        {activePage === 'users' && <UsersPage />}
         {activePage === 'sections' && (
           <SectionsPage onNavigate={setActivePage} onDataChanged={() => void loadDashboard()} />
         )}

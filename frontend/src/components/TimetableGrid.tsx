@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -12,8 +12,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, type ScheduleConflict } from '../lib/api';
 import type { Room, ScheduledSession, TimeSlotSummary } from '../types';
+
+function conflictLines(err: unknown, fallback: string): ScheduleConflict[] {
+  if (err instanceof ApiError && err.conflicts.length) return err.conflicts;
+  const message = err instanceof ApiError ? err.message : fallback;
+  return [{ code: 'error', message }];
+}
 
 export type ScheduleViewKind = 'section' | 'teacher' | 'room' | 'course';
 
@@ -69,8 +75,14 @@ export function TimetableGrid({
   const [moveDay, setMoveDay] = useState('');
   const [moveSlotId, setMoveSlotId] = useState<number>(0);
   const [moveRoomId, setMoveRoomId] = useState<number>(0);
-  const [moveError, setMoveError] = useState<string | null>(null);
+  const [moveErrors, setMoveErrors] = useState<ScheduleConflict[]>([]);
   const [savingMove, setSavingMove] = useState(false);
+  const [draggingId, setDraggingId] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [dragErrors, setDragErrors] = useState<ScheduleConflict[]>([]);
+  const suppressDrag = useRef(false);
+
+  const canDrag = Boolean(editable && scheduleId);
 
   const rowBands = useMemo(() => {
     const activeNormal = timeSlots.filter((s) => !s.is_extended_exception && s.is_active);
@@ -94,7 +106,10 @@ export function TimetableGrid({
   }, [sessions]);
 
   const entityTables = useMemo(() => {
-    const groups = new Map<string, { title: string; subtitle: string; sortKey: string; items: ScheduledSession[] }>();
+    const groups = new Map<
+      string,
+      { title: string; subtitle: string; sortKey: string; items: ScheduledSession[]; roomId: number | null }
+    >();
 
     if (view === 'section') {
       for (const s of sessions) {
@@ -114,6 +129,7 @@ export function TimetableGrid({
               subtitle: `Engineering Cohort Timetable • Year ${s.year}`,
               sortKey: `${String(s.year).padStart(2, '0')}_${secName}`,
               items: [],
+              roomId: null,
             });
           }
           groups.get(key)!.items.push(s);
@@ -128,6 +144,7 @@ export function TimetableGrid({
             subtitle: 'Faculty Teaching Schedule',
             sortKey: tname === 'TBA' ? 'zzz' : tname.toLowerCase(),
             items: [],
+            roomId: null,
           });
         }
         groups.get(tname)!.items.push(s);
@@ -135,13 +152,17 @@ export function TimetableGrid({
     } else if (view === 'room') {
       for (const s of sessions) {
         const key = `${s.room_type}::${s.room_name}`;
+        const roomId = s.room_id ?? rooms.find((room) => room.name === s.room_name)?.id ?? null;
         if (!groups.has(key)) {
           groups.set(key, {
             title: `Room ${s.room_name}`,
             subtitle: `Facility Type: ${s.room_type}`,
             sortKey: `${s.room_type}_${s.room_name}`,
             items: [],
+            roomId,
           });
+        } else if (groups.get(key)!.roomId == null && roomId != null) {
+          groups.get(key)!.roomId = roomId;
         }
         groups.get(key)!.items.push(s);
       }
@@ -155,6 +176,7 @@ export function TimetableGrid({
             subtitle: `Year ${s.year} • Room Type: ${s.room_type}`,
             sortKey: `${String(s.year).padStart(2, '0')}_${s.course_code}`,
             items: [],
+            roomId: null,
           });
         }
         groups.get(key)!.items.push(s);
@@ -165,14 +187,14 @@ export function TimetableGrid({
     return Array.from(groups.values())
       .filter((g) => !q || g.title.toLowerCase().includes(q) || g.subtitle.toLowerCase().includes(q))
       .sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  }, [sessions, view, filterText, yearFilter]);
+  }, [sessions, view, filterText, yearFilter, rooms]);
 
   function openEditModal(sess: ScheduledSession) {
     setEditingSession(sess);
     setMoveDay(sess.day);
     setMoveSlotId(sess.time_slot_id || timeSlots[0]?.id || 0);
     setMoveRoomId(sess.room_id || 0);
-    setMoveError(null);
+    setMoveErrors([]);
   }
 
   async function handleToggleLock(sess: ScheduledSession) {
@@ -186,7 +208,8 @@ export function TimetableGrid({
       });
       onSessionUpdated?.(updated);
     } catch (err) {
-      alert(err instanceof ApiError ? err.message : 'Unable to lock/unlock session.');
+      const lines = conflictLines(err, 'Unable to lock/unlock session.');
+      alert(lines.map((item) => item.message).join('\n'));
     }
   }
 
@@ -194,7 +217,7 @@ export function TimetableGrid({
     e.preventDefault();
     if (!scheduleId || !editingSession) return;
     setSavingMove(true);
-    setMoveError(null);
+    setMoveErrors([]);
     try {
       const updated = await api.moveOrLockSession(scheduleId, editingSession.id, {
         day: moveDay,
@@ -205,9 +228,50 @@ export function TimetableGrid({
       onSessionUpdated?.(updated);
       setEditingSession(null);
     } catch (err) {
-      setMoveError(err instanceof ApiError ? err.message : 'Slot conflict detected.');
+      setMoveErrors(conflictLines(err, 'Slot conflict detected.'));
     } finally {
       setSavingMove(false);
+    }
+  }
+
+  function clearDrag() {
+    setDraggingId(null);
+    setDropTarget(null);
+  }
+
+  async function handleCellDrop(sessionId: number, day: string, slotCode: string, targetRoomId: number | null) {
+    if (!canDrag || !scheduleId) return;
+    const sess = sessions.find((item) => item.id === sessionId);
+    const slot = timeSlots.find((item) => item.code === slotCode && item.is_active);
+    if (!sess || !sess.time_slot_id) {
+      setDragErrors([{ code: 'error', message: 'That class cannot be moved.' }]);
+      return;
+    }
+    if (!slot) {
+      setDragErrors([{ code: 'error', message: `No time slot matches ${slotCode}.` }]);
+      return;
+    }
+
+    const roomId = view === 'room' ? targetRoomId : sess.room_id;
+    if (view === 'room' && roomId == null) {
+      setDragErrors([{ code: 'error', message: 'That room could not be identified.' }]);
+      return;
+    }
+
+    const sameCell = sess.day === day && sess.time_slot_id === slot.id && (view !== 'room' || sess.room_id === roomId);
+    if (sameCell) return;
+
+    try {
+      const updated = await api.moveOrLockSession(scheduleId, sess.id, {
+        day,
+        slot_id: slot.id,
+        room_id: roomId,
+        is_locked: sess.is_locked,
+      });
+      setDragErrors([]);
+      onSessionUpdated?.(updated);
+    } catch (err) {
+      setDragErrors(conflictLines(err, 'Slot conflict detected.'));
     }
   }
 
@@ -290,6 +354,16 @@ export function TimetableGrid({
           )}
         </div>
       </div>
+
+      {dragErrors.length > 0 && (
+        <div className="no-print rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+          <ul className="list-disc space-y-1 pl-4">
+            {dragErrors.map((item, index) => (
+              <li key={`${item.code}-${index}`}>{item.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Timetable Sheets (one per entity; each prints on its own A4 landscape page) */}
       {entityTables.length === 0 ? (
@@ -396,23 +470,80 @@ export function TimetableGrid({
                               const hasExtended = items.some(
                                 (s) => s.slot_code === 'M_FULL' || s.slot_code === 'A_FULL'
                               );
+                              const targetKey = `${group.sortKey}::${cellKey}`;
+                              const isDropTarget = canDrag && dropTarget === targetKey;
 
                               return (
                                 <td
                                   key={cellKey}
                                   rowSpan={hasExtended ? 2 : 1}
-                                  className="h-24 border border-slate-200 p-1.5 align-top dark:border-slate-800"
+                                  onDragOver={
+                                    canDrag
+                                      ? (event) => {
+                                          event.preventDefault();
+                                          event.dataTransfer.dropEffect = 'move';
+                                          setDropTarget((current) => (current === targetKey ? current : targetKey));
+                                        }
+                                      : undefined
+                                  }
+                                  onDragLeave={
+                                    canDrag
+                                      ? (event) => {
+                                          const next = event.relatedTarget;
+                                          if (next instanceof Node && event.currentTarget.contains(next)) return;
+                                          setDropTarget((current) => (current === targetKey ? null : current));
+                                        }
+                                      : undefined
+                                  }
+                                  onDrop={
+                                    canDrag
+                                      ? (event) => {
+                                          event.preventDefault();
+                                          const raw = event.dataTransfer.getData('text/plain');
+                                          const sessionId = Number(raw || draggingId);
+                                          clearDrag();
+                                          if (!Number.isFinite(sessionId)) return;
+                                          if (items.some((item) => item.id === sessionId)) return;
+                                          void handleCellDrop(sessionId, day, band.key, group.roomId);
+                                        }
+                                      : undefined
+                                  }
+                                  className={`h-24 border border-slate-200 p-1.5 align-top dark:border-slate-800 ${
+                                    isDropTarget ? 'bg-indigo-50 ring-2 ring-inset ring-indigo-400 dark:bg-indigo-500/10' : ''
+                                  }`}
                                 >
                                   {items.length > 0 && (
                                     <div className="flex h-full flex-col gap-1.5">
                                       {items.map((sess) => (
                                         <div
                                           key={sess.id}
+                                          draggable={canDrag}
+                                          role="group"
+                                          aria-label={`${sess.course_code} on ${DAY_NAMES[sess.day] || sess.day} ${sess.slot_label}`}
+                                          onMouseDown={() => {
+                                            suppressDrag.current = false;
+                                          }}
+                                          onDragStart={(event) => {
+                                            if (suppressDrag.current) {
+                                              event.preventDefault();
+                                              return;
+                                            }
+                                            event.dataTransfer.setData('text/plain', String(sess.id));
+                                            event.dataTransfer.effectAllowed = 'move';
+                                            setDraggingId(sess.id);
+                                            setDragErrors([]);
+                                          }}
+                                          onDragEnd={() => {
+                                            suppressDrag.current = false;
+                                            clearDrag();
+                                          }}
                                           style={{
                                             backgroundColor: `${sess.course_color}18`,
                                             borderLeftColor: sess.course_color,
                                           }}
-                                          className="group relative flex flex-1 flex-col justify-between rounded-lg border border-slate-200/70 border-l-4 p-2 dark:border-slate-700/70"
+                                          className={`group relative flex flex-1 flex-col justify-between rounded-lg border border-slate-200/70 border-l-4 p-2 dark:border-slate-700/70 ${
+                                            canDrag ? 'cursor-grab active:cursor-grabbing' : ''
+                                          } ${draggingId === sess.id ? 'opacity-40' : ''}`}
                                         >
                                           <div>
                                             <div className="flex items-start justify-between gap-1">
@@ -423,6 +554,11 @@ export function TimetableGrid({
                                                 <div className="no-print flex items-center gap-0.5 opacity-80 transition group-hover:opacity-100">
                                                   <button
                                                     type="button"
+                                                    draggable={false}
+                                                    onMouseDown={(event) => {
+                                                      suppressDrag.current = true;
+                                                      event.stopPropagation();
+                                                    }}
                                                     onClick={() => handleToggleLock(sess)}
                                                     title={sess.is_locked ? 'Unlock slot' : 'Lock slot'}
                                                     className="rounded p-0.5 text-slate-500 hover:bg-white/70 hover:text-indigo-600 dark:hover:bg-slate-800"
@@ -435,6 +571,11 @@ export function TimetableGrid({
                                                   </button>
                                                   <button
                                                     type="button"
+                                                    draggable={false}
+                                                    onMouseDown={(event) => {
+                                                      suppressDrag.current = true;
+                                                      event.stopPropagation();
+                                                    }}
                                                     onClick={() => openEditModal(sess)}
                                                     title="Move session"
                                                     className="rounded p-0.5 text-slate-500 hover:bg-white/70 hover:text-indigo-600 dark:hover:bg-slate-800"
@@ -581,9 +722,13 @@ export function TimetableGrid({
                 </div>
               )}
 
-              {moveError && (
+              {moveErrors.length > 0 && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
-                  {moveError}
+                  <ul className="list-disc space-y-1 pl-4">
+                    {moveErrors.map((item, index) => (
+                      <li key={`${item.code}-${index}`}>{item.message}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
 

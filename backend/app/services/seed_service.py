@@ -23,6 +23,7 @@ from app.models import (
     Semester,
     Teacher,
     TimeSlot,
+    User,
 )
 from app.security import hash_password
 from app.services.excel_service import parse_curriculum_workbook, pick_course_color
@@ -204,10 +205,22 @@ def seed_admin_account(db: Session) -> None:
     """Ensure the default admin user exists with a scrypt-hashed password."""
     existing = db.scalar(select(AdminAccount).where(AdminAccount.username == "admin"))
     if not existing:
+        existing = AdminAccount(
+            username="admin",
+            password_hash=hash_password(settings.DEFAULT_ADMIN_PASSWORD),
+        )
+        db.add(existing)
+        db.flush()
+
+    admin_user = db.scalar(select(User).where(User.role == "admin"))
+    if admin_user is None:
         db.add(
-            AdminAccount(
-                username="admin",
-                password_hash=hash_password(settings.DEFAULT_ADMIN_PASSWORD),
+            User(
+                name="Admin",
+                email="admin@local",
+                password_hash=existing.password_hash,
+                role="admin",
+                is_active=True,
             )
         )
 

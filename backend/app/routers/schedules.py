@@ -15,9 +15,11 @@ from app.models import (
     AdminAccount,
     AppSetting,
     Room,
+    RoomType,
     Schedule,
     ScheduledSession,
     ScheduledSessionSection,
+    Teacher,
     TimeSlot,
 )
 from app.security import require_admin
@@ -30,6 +32,12 @@ from app.services.pdf_service import build_schedule_pdf
 from app.services.seed_service import DEFAULT_LUNCH_WINDOW, DEFAULT_WORKING_DAYS
 
 router = APIRouter(prefix="/api/schedules", tags=["schedules"])
+
+
+class EmptyDraftRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    academic_year: int = Field(..., ge=2000, le=2100)
+    semester: int = Field(..., ge=1, le=2)
 
 
 class GenerateScheduleRequest(BaseModel):
@@ -48,6 +56,46 @@ class SessionMoveRequest(BaseModel):
     slot_id: int
     room_id: int | None = None
     is_locked: bool | None = None
+
+
+_SPECIALIZED_ROOM_SLUGS = {"workshop", "computer", "drawing"}
+_SPECIALIZED_ROOM_WORDS = ("lab", "workshop", "cad")
+_CLIENT_ERROR_CODES = {"over_capacity", "room_type_mismatch"}
+
+
+def _conflict(code: str, message: str) -> dict[str, str]:
+    return {"code": code, "message": message}
+
+
+def _is_specialized_room_type(slug: str, display_name: str | None) -> bool:
+    """Lab, workshop, and CAD rooms cannot be replaced by another type."""
+    if slug in _SPECIALIZED_ROOM_SLUGS:
+        return True
+    haystack = f"{slug} {display_name or ''}".lower()
+    return any(word in haystack for word in _SPECIALIZED_ROOM_WORDS)
+
+
+def _room_type_message(room: Room, required: str, display_name: str | None) -> str:
+    if _is_specialized_room_type(required, display_name):
+        return (
+            f"This class requires a {required} room and cannot use {room.name}, "
+            f"which is a {room.room_type} room."
+        )
+    return f"Room '{room.name}' is type '{room.room_type}', but this class requires '{required}'."
+
+
+def _teacher_slot_allowed(teacher: Teacher, day: str, slot_code: str) -> bool:
+    """Match the solver: an empty availability map allows every slot."""
+    try:
+        raw = json.loads(teacher.availability_json or "{}")
+    except json.JSONDecodeError:
+        raw = {}
+    if not isinstance(raw, dict) or not raw:
+        return True
+    allowed = raw.get(day, [])
+    if not isinstance(allowed, list):
+        return False
+    return slot_code in allowed
 
 
 def _read_setting(db: Session, key: str, fallback: Any) -> Any:
@@ -117,6 +165,37 @@ def list_schedules(
         .order_by(Schedule.updated_at.desc(), Schedule.id.desc())
     ).all()
     return [_schedule_summary_dict(s) for s in schedules]
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_empty_draft(
+    payload: EmptyDraftRequest,
+    _admin: AdminAccount = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Create a named draft schedule with no sessions."""
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Schedule name is required.")
+
+    working_days = _read_setting(db, "working_days", DEFAULT_WORKING_DAYS)
+    lunch_window = _read_setting(db, "lunch_window", DEFAULT_LUNCH_WINDOW)
+    sched = Schedule(
+        name=name,
+        academic_year=payload.academic_year,
+        semester=payload.semester,
+        status="draft",
+        is_stale=False,
+        stale_reason=None,
+        solver_status="EMPTY",
+        solver_time_ms=0,
+        diagnostics_json="{}",
+        config_snapshot_json=json.dumps({"working_days": working_days, "lunch_window": lunch_window}),
+    )
+    db.add(sched)
+    db.commit()
+    db.refresh(sched)
+    return _schedule_summary_dict(sched)
 
 
 @router.post("/generate")
@@ -265,6 +344,23 @@ def publish_schedule(
     return {"message": f"Schedule '{sched.name}' is now published."}
 
 
+@router.post("/{schedule_id}/unpublish")
+def unpublish_schedule(
+    schedule_id: int,
+    _admin: AdminAccount = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Remove a published schedule from the public portal without deleting it."""
+    sched = db.get(Schedule, schedule_id)
+    if not sched:
+        raise HTTPException(status_code=404, detail="Schedule not found.")
+    if sched.status != "published":
+        raise HTTPException(status_code=400, detail="This schedule is not published.")
+    sched.status = "draft"
+    db.commit()
+    return {"message": f"Schedule '{sched.name}' is no longer published."}
+
+
 @router.patch("/{schedule_id}/sessions/{session_id}")
 def update_scheduled_session(
     schedule_id: int,
@@ -289,19 +385,31 @@ def update_scheduled_session(
     room = db.get(Room, payload.room_id) if payload.room_id else (db.get(Room, sess.room_id) if sess.room_id else None)
     room_name = room.name if room else sess.room_name
     room_id = room.id if room else sess.room_id
+    conflicts: list[dict[str, str]] = []
 
     if room and room.room_type != sess.room_type:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Room '{room.name}' is type '{room.room_type}', expected '{sess.room_type}'.",
+        required_type = db.scalar(select(RoomType).where(RoomType.slug == sess.room_type))
+        conflicts.append(
+            _conflict(
+                "room_type_mismatch",
+                _room_type_message(
+                    room,
+                    sess.room_type,
+                    required_type.display_name if required_type else None,
+                ),
+            )
         )
     if room and sess.student_count > room.capacity:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Room '{room.name}' capacity ({room.capacity}) is smaller than class size ({sess.student_count}).",
+        conflicts.append(
+            _conflict(
+                "over_capacity",
+                (
+                    f"Room '{room.name}' capacity ({room.capacity}) is smaller than "
+                    f"class size ({sess.student_count})."
+                ),
+            )
         )
 
-    # Check live clashes against other sessions in the same schedule
     other_sessions = db.scalars(
         select(ScheduledSession)
         .where(ScheduledSession.schedule_id == schedule_id, ScheduledSession.id != session_id)
@@ -317,7 +425,6 @@ def update_scheduled_session(
         p.strip() for p in sess.section_label.split("&") if p.strip()
     }
 
-    clashes = []
     for other in other_sessions:
         if other.day != payload.day:
             continue
@@ -325,18 +432,43 @@ def update_scheduled_session(
         if not (ns_st < o_en and o_st < ns_en):
             continue
         if other.room_name == room_name:
-            clashes.append(f"Room {room_name} is occupied by {other.course_code} ({other.section_label}).")
+            conflicts.append(
+                _conflict(
+                    "room_busy",
+                    f"Room {room_name} is occupied by {other.course_code} ({other.section_label}).",
+                )
+            )
         if sess.teacher_name != "TBA" and other.teacher_name == sess.teacher_name:
-            clashes.append(f"Teacher {sess.teacher_name} is teaching {other.course_code} ({other.section_label}).")
+            conflicts.append(
+                _conflict(
+                    "instructor_busy",
+                    f"Teacher {sess.teacher_name} is teaching {other.course_code} ({other.section_label}).",
+                )
+            )
         other_secs = {link.section_name for link in other.section_links} or {
             p.strip() for p in other.section_label.split("&") if p.strip()
         }
         if other.year == sess.year and (my_secs & other_secs):
             overlap_secs = ", ".join(sorted(my_secs & other_secs))
-            clashes.append(f"Year {sess.year} Section {overlap_secs} already has {other.course_code}.")
+            conflicts.append(
+                _conflict(
+                    "section_clash",
+                    f"Year {sess.year} Section {overlap_secs} already has {other.course_code}.",
+                )
+            )
 
-    if clashes:
-        raise HTTPException(status_code=409, detail=" ".join(clashes))
+    teacher = db.get(Teacher, sess.teacher_id) if sess.teacher_id and sess.teacher_name != "TBA" else None
+    if teacher is not None and not _teacher_slot_allowed(teacher, payload.day, slot.code):
+        conflicts.append(
+            _conflict(
+                "outside_availability",
+                f"Teacher {sess.teacher_name} is not available on {payload.day} for {slot.code}.",
+            )
+        )
+
+    if conflicts:
+        status_code = 400 if any(item["code"] in _CLIENT_ERROR_CODES for item in conflicts) else 409
+        raise HTTPException(status_code=status_code, detail={"conflicts": conflicts})
 
     sess.day = payload.day
     sess.time_slot_id = slot.id

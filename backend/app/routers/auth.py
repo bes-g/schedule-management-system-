@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import AdminAccount
+from app.models import AdminAccount, User
 from app.schemas import AuthStatusResponse, ChangePasswordRequest, LoginRequest
 from app.security import (
     create_session_token,
@@ -72,5 +72,8 @@ def change_password(
             detail="Current password is incorrect.",
         )
     account.password_hash = hash_password(payload.new_password)
+    admin_user = db.scalar(select(User).where(User.role == "admin"))
+    if admin_user is not None:
+        admin_user.password_hash = account.password_hash
     db.commit()
     return {"message": "Admin password updated successfully."}

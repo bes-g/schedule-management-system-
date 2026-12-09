@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 from pathlib import Path
 
 import openpyxl
@@ -14,7 +15,8 @@ from sqlalchemy.orm import sessionmaker
 from app.config import settings
 from app.database import Base, create_db_engine, get_db
 from app.main import app
-from app.models import Course, Room, Schedule, Section, Teacher
+from app.models import AdminAccount, Course, Room, Schedule, ScheduledSession, Section, Teacher, TimeSlot, User
+from app.security import verify_password
 from app.services.seed_service import seed_database
 
 
@@ -413,3 +415,362 @@ def test_semester1_generation_and_legacy_schedule_pdf(admin_client):
     with SessionMaker() as db:
         rooms = {r.name: r for r in db.scalars(select(Room)).all()}
     _assert_clash_free(gen1["schedule"]["sessions"], rooms)
+
+
+def test_move_returns_each_clash_as_its_own_message(admin_client):
+    client, SessionMaker = admin_client
+    listed = client.get("/api/schedules")
+    assert listed.status_code == 200
+    legacy = next(item for item in listed.json() if "2019" in item["name"])
+    opened = client.get(f"/api/schedules/{legacy['id']}")
+    assert opened.status_code == 200
+    schedule_id = legacy["id"]
+
+    with SessionMaker() as db:
+        slots = {slot.code: slot for slot in db.scalars(select(TimeSlot)).all()}
+        teacher = Teacher(
+            name="Prof. Clash Only",
+            max_hours_per_day=6,
+            availability_json=json.dumps(
+                {
+                    "mon": ["M1", "M2", "A1", "A2"],
+                    "tue": ["M1", "M2", "A1", "A2"],
+                    "wed": ["M1", "M2", "A1", "A2"],
+                    "thu": ["M1", "M2", "A1", "A2"],
+                }
+            ),
+        )
+        rooms = [
+            Room(name="Clash-A", room_type="general", capacity=40),
+            Room(name="Clash-B", room_type="general", capacity=40),
+            Room(name="Clash-C", room_type="general", capacity=40),
+            Room(name="Clash-D", room_type="general", capacity=40),
+            Room(name="Clash-E", room_type="general", capacity=40),
+            Room(name="Clash-F", room_type="general", capacity=40),
+            Room(name="Clash-G", room_type="general", capacity=40),
+            Room(name="Clash-H", room_type="general", capacity=40),
+            Room(name="Clash-Tiny", room_type="general", capacity=5),
+            Room(name="Clash-Shop", room_type="workshop", capacity=40),
+        ]
+        db.add(teacher)
+        db.add_all(rooms)
+        db.flush()
+        room_by_name = {room.name: room for room in rooms}
+
+        def add_session(code, day, slot_code, room_name, year, section, teacher_name="TBA", teacher_id=None, room_type="general", students=10):
+            slot = slots[slot_code]
+            room = room_by_name[room_name]
+            sess = ScheduledSession(
+                schedule_id=schedule_id,
+                teacher_id=teacher_id,
+                room_id=room.id,
+                time_slot_id=slot.id,
+                day=day,
+                course_code=code,
+                course_title=code,
+                room_name=room.name,
+                room_type=room_type,
+                teacher_name=teacher_name,
+                slot_code=slot.code,
+                slot_label=slot.label,
+                start_time=slot.start_time,
+                end_time=slot.end_time,
+                year=year,
+                section_label=section,
+                student_count=students,
+            )
+            db.add(sess)
+            db.flush()
+            return sess.id
+
+        room_mover = add_session("ROOM-MOVER", "tue", "M1", "Clash-B", 9, "other")
+        add_session("ROOM-HOLDER", "mon", "M1", "Clash-A", 9, "room-sec")
+        section_mover = add_session("SECTION-MOVER", "thu", "M1", "Clash-D", 9, "shared")
+        add_session("SECTION-HOLDER", "wed", "M1", "Clash-C", 9, "shared")
+        both_mover = add_session("BOTH-MOVER", "tue", "A2", "Clash-F", 9, "both")
+        add_session("BOTH-HOLDER", "mon", "A2", "Clash-E", 9, "both")
+        teacher_mover = add_session(
+            "TEACHER-MOVER",
+            "tue",
+            "A1",
+            "Clash-H",
+            7,
+            "t2",
+            teacher_name="Prof. Clash Only",
+            teacher_id=teacher.id,
+        )
+        add_session(
+            "TEACHER-HOLDER",
+            "mon",
+            "A1",
+            "Clash-G",
+            8,
+            "t1",
+            teacher_name="Prof. Clash Only",
+            teacher_id=teacher.id,
+        )
+        capacity_mover = add_session("CAPACITY-MOVER", "tue", "M2", "Clash-B", 6, "cap", students=80)
+        workshop_mover = add_session("SHOP-MOVER", "tue", "A1", "Clash-Shop", 5, "shop", room_type="workshop")
+        general_mover = add_session("GENERAL-MOVER", "wed", "A2", "Clash-D", 5, "gen")
+        db.commit()
+        slot_ids = {code: slot.id for code, slot in slots.items()}
+        room_ids = {room.name: room.id for room in rooms}
+
+    def move(session_id, day, slot_code, room_name):
+        return client.patch(
+            f"/api/schedules/{schedule_id}/sessions/{session_id}",
+            json={
+                "day": day,
+                "slot_id": slot_ids[slot_code],
+                "room_id": room_ids[room_name],
+                "is_locked": False,
+            },
+        )
+
+    def conflicts_of(response):
+        detail = response.json()["detail"]
+        assert isinstance(detail, dict)
+        items = detail["conflicts"]
+        assert items
+        assert detail != " ".join(item["message"] for item in items)
+        return items
+
+    def placement(session_id):
+        with SessionMaker() as db:
+            row = db.get(ScheduledSession, session_id)
+            return (row.day, row.slot_code, row.room_name)
+
+    room_clash = move(room_mover, "mon", "M1", "Clash-A")
+    assert room_clash.status_code == 409
+    assert [item["code"] for item in conflicts_of(room_clash)] == ["room_busy"]
+    assert placement(room_mover) == ("tue", "M1", "Clash-B")
+
+    section_clash = move(section_mover, "wed", "M1", "Clash-D")
+    assert section_clash.status_code == 409
+    assert [item["code"] for item in conflicts_of(section_clash)] == ["section_clash"]
+    assert placement(section_mover) == ("thu", "M1", "Clash-D")
+
+    both = move(both_mover, "mon", "A2", "Clash-E")
+    assert both.status_code == 409
+    both_items = conflicts_of(both)
+    assert [item["code"] for item in both_items] == ["room_busy", "section_clash"]
+    assert all(item["message"] for item in both_items)
+    assert placement(both_mover) == ("tue", "A2", "Clash-F")
+
+    instructor = move(teacher_mover, "mon", "A1", "Clash-H")
+    assert instructor.status_code == 409
+    assert [item["code"] for item in conflicts_of(instructor)] == ["instructor_busy"]
+    assert placement(teacher_mover) == ("tue", "A1", "Clash-H")
+
+    unavailable = move(teacher_mover, "fri", "A2", "Clash-H")
+    assert unavailable.status_code == 409
+    assert [item["code"] for item in conflicts_of(unavailable)] == ["outside_availability"]
+    assert placement(teacher_mover) == ("tue", "A1", "Clash-H")
+
+    crowded = move(capacity_mover, "tue", "M2", "Clash-Tiny")
+    assert crowded.status_code == 400
+    assert [item["code"] for item in conflicts_of(crowded)] == ["over_capacity"]
+    assert placement(capacity_mover) == ("tue", "M2", "Clash-B")
+
+    workshop = move(workshop_mover, "tue", "A1", "Clash-B")
+    assert workshop.status_code == 400
+    workshop_items = conflicts_of(workshop)
+    assert [item["code"] for item in workshop_items] == ["room_type_mismatch"]
+    assert "cannot use" in workshop_items[0]["message"]
+    assert "workshop" in workshop_items[0]["message"]
+    assert "general" in workshop_items[0]["message"]
+    assert placement(workshop_mover) == ("tue", "A1", "Clash-Shop")
+
+    general = move(general_mover, "wed", "A2", "Clash-Shop")
+    assert general.status_code == 400
+    general_message = conflicts_of(general)[0]["message"]
+    assert conflicts_of(general)[0]["code"] == "room_type_mismatch"
+    assert "general" in general_message and "workshop" in general_message
+    assert "cannot use" not in general_message
+
+    saved = move(room_mover, "fri", "A2", "Clash-B")
+    assert saved.status_code == 200
+    assert saved.json()["day"] == "fri"
+    assert saved.json()["slot_code"] == "A2"
+    assert "conflicts" not in saved.json()
+    assert placement(room_mover) == ("fri", "A2", "Clash-B")
+
+    assert client.get("/api/schedules").status_code == 200
+    reopened = client.get(f"/api/schedules/{schedule_id}")
+    assert reopened.status_code == 200
+    assert any(item["id"] == room_mover for item in reopened.json()["sessions"])
+
+
+def test_empty_draft_and_unpublish_leave_other_schedules_alone(admin_client):
+    client, _SessionMaker = admin_client
+    listed = client.get("/api/schedules")
+    assert listed.status_code == 200
+    seeded = next(item for item in listed.json() if "2019" in item["name"])
+    before = client.get(f"/api/schedules/{seeded['id']}")
+    assert before.status_code == 200
+    before_ids = [item["id"] for item in before.json()["sessions"]]
+    assert before_ids
+
+    created = client.post(
+        "/api/schedules",
+        json={"name": "Empty draft check", "academic_year": 2026, "semester": 1},
+    )
+    assert created.status_code == 201
+    draft = created.json()
+    assert draft["status"] == "draft"
+    assert draft["session_count"] == 0
+    assert draft["solver_status"] == "EMPTY"
+
+    names = {item["name"] for item in client.get("/api/schedules").json()}
+    assert "Empty draft check" in names
+    detail = client.get(f"/api/schedules/{draft['id']}")
+    assert detail.status_code == 200
+    assert detail.json()["sessions"] == []
+
+    untouched = client.get(f"/api/schedules/{seeded['id']}")
+    assert [item["id"] for item in untouched.json()["sessions"]] == before_ids
+
+    published = client.post(f"/api/schedules/{seeded['id']}/publish")
+    assert published.status_code == 200
+    portal = client.get("/api/public/schedule")
+    assert portal.status_code == 200
+    assert portal.json()["found"] is True
+    assert portal.json()["schedule_id"] == seeded["id"]
+
+    published_draft = client.post(f"/api/schedules/{draft['id']}/publish")
+    assert published_draft.status_code == 200
+    statuses = {item["id"]: item["status"] for item in client.get("/api/schedules").json()}
+    assert statuses[draft["id"]] == "published"
+    assert statuses[seeded["id"]] == "draft"
+    assert sum(status == "published" for status in statuses.values()) == 1
+    portal = client.get("/api/public/schedule").json()
+    assert portal["found"] is True
+    assert portal["schedule_id"] == draft["id"]
+    assert portal["sessions"] == []
+
+    unpublished = client.post(f"/api/schedules/{draft['id']}/unpublish")
+    assert unpublished.status_code == 200
+    portal = client.get("/api/public/schedule").json()
+    assert portal["found"] is False
+    assert portal.get("schedule_id") is None
+
+    not_published = client.post(f"/api/schedules/{draft['id']}/unpublish")
+    assert not_published.status_code == 400
+
+    deleted = client.delete(f"/api/schedules/{draft['id']}")
+    assert deleted.status_code == 200
+    remaining = client.get(f"/api/schedules/{seeded['id']}")
+    assert remaining.status_code == 200
+    assert [item["id"] for item in remaining.json()["sessions"]] == before_ids
+    assert all(item["id"] != draft["id"] for item in client.get("/api/schedules").json())
+
+
+def test_users_invite_bulk_and_password_reset(admin_client):
+    client, SessionMaker = admin_client
+    dashboard = client.get("/api/dashboard")
+    assert dashboard.status_code == 200
+
+    listed = client.get("/api/users")
+    assert listed.status_code == 200
+    people = listed.json()
+    assert all("password_hash" not in person and "temporary_password" not in person for person in people)
+    admin = next(person for person in people if person["role"] == "admin")
+    assert admin["name"] == "Admin"
+    assert admin["email"] == "admin@local"
+
+    invited = client.post(
+        "/api/users",
+        json={"name": "Invited Teacher", "email": "teacher@school.edu", "role": "teacher"},
+    )
+    assert invited.status_code == 201
+    teacher = invited.json()
+    assert teacher["role"] == "teacher"
+    assert teacher["temporary_password"]
+    assert "password_hash" not in teacher
+    rejected = client.post(
+        "/api/users",
+        json={"name": "Second Admin", "email": "other@school.edu", "role": "admin"},
+    )
+    assert rejected.status_code == 400
+
+    with SessionMaker() as db:
+        for index, section_name in enumerate(("Bulk A", "Bulk B", "Bulk C"), start=1):
+            db.add(Section(year=9, name=section_name, student_count=20, sort_order=index))
+        db.commit()
+
+    csv_text = "\n".join(
+        [
+            "name,email,section",
+            "Ada One,ada.one@school.edu,Bulk A",
+            "Ada Two,ada.two@school.edu,Bulk B",
+            "Ada Three,ada.three@school.edu,Bulk C",
+            "Bad Person,not-an-email,Bulk A",
+        ]
+    )
+    bulk = client.post("/api/users/bulk", json={"csv": csv_text})
+    assert bulk.status_code == 200
+    created = bulk.json()["created"]
+    errors = bulk.json()["errors"]
+    assert len(created) == 3
+    assert {item["email"] for item in created} == {
+        "ada.one@school.edu",
+        "ada.two@school.edu",
+        "ada.three@school.edu",
+    }
+    assert all(item["role"] == "student" and item["temporary_password"] for item in created)
+    assert errors == [{"row": 5, "message": "Email is not valid."}]
+
+    again = client.get("/api/users")
+    assert again.status_code == 200
+    emails = {item["email"] for item in again.json()}
+    assert "teacher@school.edu" in emails
+    assert "ada.one@school.edu" in emails
+    assert all("temporary_password" not in item and "password_hash" not in item for item in again.json())
+
+    student = created[0]
+    old_password = student["temporary_password"]
+    reset = client.post(f"/api/users/{student['id']}/reset-password")
+    assert reset.status_code == 200
+    new_password = reset.json()["password"]
+    assert new_password != old_password
+    with SessionMaker() as db:
+        stored = db.get(User, student["id"])
+        assert stored is not None
+        assert stored.password_hash != new_password
+        assert stored.password_hash.startswith("scrypt$")
+        assert verify_password(new_password, stored.password_hash)
+        assert not verify_password(old_password, stored.password_hash)
+
+    admin_reset = client.post(f"/api/users/{admin['id']}/reset-password")
+    assert admin_reset.status_code == 200
+    admin_password = admin_reset.json()["password"]
+    with SessionMaker() as db:
+        admin_user = db.get(User, admin["id"])
+        account = db.scalar(select(AdminAccount).where(AdminAccount.username == "admin"))
+        assert admin_user is not None and account is not None
+        assert admin_user.password_hash == account.password_hash
+        assert admin_user.password_hash != admin_password
+        assert verify_password(admin_password, account.password_hash)
+        assert not verify_password(settings.DEFAULT_ADMIN_PASSWORD, account.password_hash)
+
+    old_login = client.post("/api/auth/login", json={"password": settings.DEFAULT_ADMIN_PASSWORD})
+    assert old_login.status_code == 401
+    new_login = client.post("/api/auth/login", json={"password": admin_password})
+    assert new_login.status_code == 200
+    assert client.get("/api/dashboard").status_code == 200
+
+    changed = "changed-admin-pass"
+    updated = client.post(
+        "/api/auth/change-password",
+        json={"old_password": admin_password, "new_password": changed},
+    )
+    assert updated.status_code == 200
+    with SessionMaker() as db:
+        admin_user = db.get(User, admin["id"])
+        account = db.scalar(select(AdminAccount).where(AdminAccount.username == "admin"))
+        assert admin_user is not None and account is not None
+        assert admin_user.password_hash == account.password_hash
+        assert verify_password(changed, account.password_hash)
+        assert not verify_password(admin_password, account.password_hash)
+    assert client.post("/api/auth/login", json={"password": admin_password}).status_code == 401
+    assert client.post("/api/auth/login", json={"password": changed}).status_code == 200

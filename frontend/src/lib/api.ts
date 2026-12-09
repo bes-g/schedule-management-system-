@@ -1,5 +1,7 @@
 import type {
+  AppUser,
   AuthStatus,
+  BulkUserResult,
   Course,
   DashboardSummary,
   EctsRule,
@@ -20,12 +22,32 @@ import type {
   TimeSlotSummary,
 } from '../types';
 
+export type ScheduleConflict = {
+  code: string;
+  message: string;
+};
+
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  conflicts: ScheduleConflict[];
+  constructor(status: number, message: string, conflicts: ScheduleConflict[] = []) {
     super(message);
     this.status = status;
+    this.conflicts = conflicts;
   }
+}
+
+function readConflicts(detail: unknown): ScheduleConflict[] {
+  if (!detail || typeof detail !== 'object' || !('conflicts' in detail)) return [];
+  const raw = (detail as { conflicts?: unknown }).conflicts;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const code = 'code' in item ? String((item as { code?: unknown }).code ?? '') : '';
+    const message = 'message' in item ? String((item as { message?: unknown }).message ?? '') : '';
+    if (!code || !message) return [];
+    return [{ code, message }];
+  });
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -45,13 +67,19 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
 
   if (!res.ok) {
     let detail = res.statusText || 'Request failed';
+    let conflicts: ScheduleConflict[] = [];
     try {
       const body = await res.json();
-      if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      conflicts = readConflicts(body?.detail);
+      if (conflicts.length) {
+        detail = conflicts[0].message;
+      } else if (body?.detail) {
+        detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      }
     } catch {
       // ignore non-JSON error bodies
     }
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, detail, conflicts);
   }
 
   return res.json() as Promise<T>;
@@ -211,6 +239,15 @@ export const api = {
   deleteTimeSlot: (id: number) => request<{ message: string }>(`/api/settings/slots/${id}`, { method: 'DELETE' }),
   resetSettingsDefaults: () => request<SystemSettings>('/api/settings/slots/reset', { method: 'POST' }),
 
+  // Users
+  getUsers: () => request<AppUser[]>('/api/users'),
+  inviteUser: (payload: { name: string; email: string; role: 'teacher' | 'student' }) =>
+    request<AppUser>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
+  bulkCreateStudents: (csv: string) =>
+    request<BulkUserResult>('/api/users/bulk', { method: 'POST', body: JSON.stringify({ csv }) }),
+  resetUserPassword: (id: number) =>
+    request<{ password: string }>(`/api/users/${id}/reset-password`, { method: 'POST' }),
+
   // Schedules & Optimizer
   getSchedules: () => request<ScheduleSummary[]>('/api/schedules'),
   getScheduleDetail: (id: number) => request<ScheduleDetail>(`/api/schedules/${id}`),
@@ -223,7 +260,11 @@ export const api = {
     publish?: boolean;
     lock_from_schedule_id?: number | null;
   }) => request<GenerateScheduleResponse>('/api/schedules/generate', { method: 'POST', body: JSON.stringify(payload) }),
+  createDraftSchedule: (payload: { name: string; academic_year: number; semester: number }) =>
+    request<ScheduleSummary>('/api/schedules', { method: 'POST', body: JSON.stringify(payload) }),
   publishSchedule: (id: number) => request<{ message: string }>(`/api/schedules/${id}/publish`, { method: 'POST' }),
+  unpublishSchedule: (id: number) =>
+    request<{ message: string }>(`/api/schedules/${id}/unpublish`, { method: 'POST' }),
   moveOrLockSession: (
     scheduleId: number,
     sessionId: number,
