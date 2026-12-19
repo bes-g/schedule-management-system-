@@ -14,7 +14,13 @@ import type {
   ScheduleDetail,
   ScheduledSession,
   ScheduleSummary,
+  ScheduleSnapshot,
+  ScheduleSuggestion,
   Section,
+  Announcement,
+  AuditLog,
+  SpreadsheetImportPreview,
+  SpreadsheetImportResult,
   SystemSettings,
   Teacher,
   TeacherChangeRequest,
@@ -82,7 +88,40 @@ export const api = {
   // Dashboard & Public
   getDashboard: () => request<DashboardSummary>('/api/dashboard'),
   getPublicSchedule: () => request<PublishedSchedule>('/api/public/schedule'),
+  getAnnouncements: () => request<Announcement[]>('/api/announcements'),
+  getMineAnnouncements: (params?: { year?: number; section_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.year) qs.set('year', String(params.year));
+    if (params?.section_id) qs.set('section_id', String(params.section_id));
+    const query = qs.toString();
+    return request<Announcement[]>(`/api/announcements/mine${query ? `?${query}` : ''}`);
+  },
+  createAnnouncement: (payload: {
+    title: string;
+    body: string;
+    audience: Announcement['audience'];
+    year?: number;
+    section_id?: number;
+  }) =>
+    request<Announcement>('/api/announcements', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAnnouncement: (id: number) =>
+    request<{ message: string }>(`/api/announcements/${id}`, { method: 'DELETE' }),
+  getAuditLogs: (entityType?: string) => {
+    const qs = entityType ? `?entity_type=${encodeURIComponent(entityType)}` : '';
+    return request<AuditLog[]>(`/api/audit${qs}`);
+  },
   getTeacherWeek: () => request<TeacherWeek>('/api/me/week'),
+  getSessionSuggestions: (sessionId: number) =>
+    request<ScheduleSuggestion[]>(`/api/me/sessions/${sessionId}/suggestions`),
+  getTeacherAvailability: () => request<Record<string, string[]>>('/api/me/availability'),
+  setTeacherAvailability: (availability: Record<string, string[]>) =>
+    request<Record<string, string[]>>('/api/me/availability', {
+      method: 'PUT',
+      body: JSON.stringify(availability),
+    }),
   getChangeRequests: () => request<TeacherChangeRequest[]>('/api/me/change-requests'),
   createChangeRequest: (payload: {
     session_id: number;
@@ -134,6 +173,23 @@ export const api = {
     return request<ExcelCommitResponse>('/api/courses/import/commit', { method: 'POST', body: form });
   },
   exportCoursesUrl: '/api/courses/export',
+
+  previewSpreadsheetImport: (resource: 'rooms' | 'teachers' | 'sections' | 'schedules', file: File, scheduleId?: number) => {
+    const form = new FormData();
+    form.append('file', file);
+    const base = resource === 'schedules' ? `/api/schedules/${scheduleId}` : `/api/${resource}`;
+    return request<SpreadsheetImportPreview>(`${base}/import/preview`, { method: 'POST', body: form });
+  },
+  importSpreadsheet: (resource: 'rooms' | 'teachers' | 'sections' | 'schedules', file: File, scheduleId?: number) => {
+    const form = new FormData();
+    form.append('file', file);
+    const base = resource === 'schedules' ? `/api/schedules/${scheduleId}` : `/api/${resource}`;
+    return request<SpreadsheetImportResult>(`${base}/import`, { method: 'POST', body: form });
+  },
+  spreadsheetExportUrl: (resource: 'rooms' | 'teachers' | 'sections' | 'schedules', format: 'xlsx' | 'csv', scheduleId?: number) => {
+    const base = resource === 'schedules' ? `/api/schedules/${scheduleId}` : `/api/${resource}`;
+    return `${base}/export?format=${format}`;
+  },
 
   // Teachers
   getTeachers: () => request<Teacher[]>('/api/teachers'),
@@ -238,5 +294,20 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   deleteSchedule: (id: number) => request<{ message: string }>(`/api/schedules/${id}`, { method: 'DELETE' }),
-  schedulePdfUrl: (id: number, view: 'section' | 'teacher' | 'room') => `/api/schedules/${id}/pdf?view=${view}`,
+  getScheduleSnapshots: (id: number) =>
+    request<ScheduleSnapshot[]>(`/api/schedules/${id}/snapshots`),
+  restoreScheduleSnapshot: (scheduleId: number, snapshotId: number, confirm = false) =>
+    request<{ message: string }>(`/api/schedules/${scheduleId}/snapshots/${snapshotId}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm }),
+    }),
+  schedulePdfUrl: (
+    id: number,
+    view: 'section' | 'teacher' | 'room',
+    entityId?: number
+  ) => {
+    const params = new URLSearchParams({ view });
+    if (entityId) params.set(`${view}_id`, String(entityId));
+    return `/api/schedules/${id}/pdf?${params.toString()}`;
+  },
 };

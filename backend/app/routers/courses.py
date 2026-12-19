@@ -29,6 +29,7 @@ from app.services.excel_service import (
     pick_course_color,
 )
 from app.services.schedule_state import mark_schedules_stale
+from app.services.audit_service import record_audit
 from app.services.seed_service import DEFAULT_TEACHER_AVAILABILITY
 
 router = APIRouter(prefix="/api/courses", tags=["courses"])
@@ -122,6 +123,8 @@ def create_course(
         notes=payload.notes,
     )
     db.add(course)
+    db.flush()
+    record_audit(db, _admin.username, "create", "course", course.id, f"Created course '{code} - {title}'.")
     mark_schedules_stale(db, f"Course '{code}' added.", semester=course.semester)
     db.commit()
     db.refresh(course)
@@ -170,6 +173,7 @@ def update_course(
         course.is_active = payload.is_active
     if payload.notes is not None:
         course.notes = payload.notes
+    record_audit(db, _admin.username, "update", "course", course.id, f"Updated course '{course.code}'.")
 
     mark_schedules_stale(db, f"Course '{course.code}' modified.", semester=course.semester)
     db.commit()
@@ -190,6 +194,7 @@ def delete_course(
     code = course.code
     sem = course.semester
     db.delete(course)
+    record_audit(db, _admin.username, "delete", "course", course.id, f"Deleted course '{code}'.")
     mark_schedules_stale(db, f"Course '{code}' removed.", semester=sem)
     db.commit()
     return {"message": f"Deleted course '{code}'."}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, GraduationCap, Link2, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { SpreadsheetActions } from '../components/SpreadsheetActions';
 import { api, ApiError } from '../lib/api';
 import type { Course, NavPage, Section } from '../types';
 
@@ -138,6 +139,8 @@ export function SectionsPage({
           Add or remove sections per year, adjust student counts, and configure combined classes.
         </p>
       </div>
+
+      <SpreadsheetActions resource="sections" onImported={() => { void load(); onDataChanged?.(); }} />
 
       {staleCount > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { HatchSwatch } from '../components/HatchSwatch';
+import { SpreadsheetActions } from '../components/SpreadsheetActions';
 import { api, ApiError } from '../lib/api';
 import { useStrings } from '../lib/i18n';
 import type { Room, RoomType } from '../types';
@@ -163,6 +164,7 @@ export function RoomsPage({ onDataChanged }: RoomsPageProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <SpreadsheetActions resource="rooms" onImported={() => { void load(); onDataChanged?.(); }} />
           <button
             type="button"
             onClick={handleResetPreset}

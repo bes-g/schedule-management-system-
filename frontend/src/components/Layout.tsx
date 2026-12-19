@@ -10,6 +10,8 @@ import {
   LogOut,
   Menu,
   Moon,
+  Megaphone,
+  History,
   Search,
   Settings,
   Sparkles,
@@ -19,7 +21,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useStrings } from '../lib/i18n';
-import type { Course, NavPage, Room, Teacher } from '../types';
+import type { Announcement, Course, NavPage, Room, Teacher } from '../types';
 
 export type SoftTheme = 'light' | 'dark';
 
@@ -73,22 +75,25 @@ export function Layout({
   const [rooms, setRooms] = useState<Room[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [latestScheduleId, setLatestScheduleId] = useState<number | null>(null);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
 
   useEffect(() => {
     let active = true;
     async function loadQuickSearch() {
       try {
-        const [cRes, rRes, tRes, sRes] = await Promise.all([
+        const [cRes, rRes, tRes, sRes, announcementRes] = await Promise.all([
           api.getCourses(),
           api.getRooms(),
           api.getTeachers(),
           api.getSchedules(),
+          api.getMineAnnouncements(),
         ]);
         if (!active) return;
         setCourses(cRes);
         setRooms(rRes.rooms);
         setTeachers(tRes);
         setLatestScheduleId(publishedScheduleId ?? sRes[0]?.id ?? null);
+        setAnnouncements(announcementRes);
       } catch {
         // non-blocking search preload
       }
@@ -179,6 +184,54 @@ export function Layout({
         {t.generalGroup}
       </div>
       <div className="flex flex-col gap-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('audit');
+            setMobileOpen(false);
+          }}
+          style={
+            activePage === 'audit'
+              ? {
+                  backgroundColor: 'var(--soft-pale)',
+                  color: theme === 'light' ? '#14502F' : '#EFF5F1',
+                  boxShadow: 'inset 3px 0 0 #14502F',
+                }
+              : undefined
+          }
+          className={`flex w-full items-center gap-2.5 rounded-[12px] px-3.5 py-2.5 text-left text-[14.5px] font-semibold transition ${
+            activePage === 'audit'
+              ? ''
+              : 'text-[var(--soft-muted)] hover:bg-[var(--soft-pale)]/50 hover:text-[var(--soft-ink)]'
+          }`}
+        >
+          <History className="h-4 w-4 shrink-0" />
+          <span>Audit Log</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('announcements');
+            setMobileOpen(false);
+          }}
+          style={
+            activePage === 'announcements'
+              ? {
+                  backgroundColor: 'var(--soft-pale)',
+                  color: theme === 'light' ? '#14502F' : '#EFF5F1',
+                  boxShadow: 'inset 3px 0 0 #14502F',
+                }
+              : undefined
+          }
+          className={`flex w-full items-center gap-2.5 rounded-[12px] px-3.5 py-2.5 text-left text-[14.5px] font-semibold transition ${
+            activePage === 'announcements'
+              ? ''
+              : 'text-[var(--soft-muted)] hover:bg-[var(--soft-pale)]/50 hover:text-[var(--soft-ink)]'
+          }`}
+        >
+          <Megaphone className="h-4 w-4 shrink-0" />
+          <span>Announcements</span>
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -378,6 +431,20 @@ export function Layout({
             </button>
           </div>
         </header>
+
+        {announcements.length > 0 && (
+          <div className="no-print space-y-2">
+            {announcements.slice(0, 3).map((item) => (
+              <div
+                key={item.id}
+                className="rounded-[16px] border border-indigo-200 bg-indigo-50 px-4 py-3 text-[13.5px] text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-200"
+              >
+                <strong>{item.title}</strong>
+                {item.body ? <span className="ml-2">{item.body}</span> : null}
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Page Content */}
         <main className="flex-1">{children}</main>

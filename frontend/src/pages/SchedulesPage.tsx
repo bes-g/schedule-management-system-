@@ -9,8 +9,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { TimetableGrid } from '../components/TimetableGrid';
+import { SpreadsheetActions } from '../components/SpreadsheetActions';
 import { api, ApiError } from '../lib/api';
-import type { NavPage, Room, ScheduleDetail, ScheduledSession, ScheduleSummary } from '../types';
+import type { NavPage, Room, ScheduleDetail, ScheduledSession, ScheduleSnapshot, ScheduleSummary, Section } from '../types';
 
 export function SchedulesPage({
   onNavigate,
@@ -22,6 +23,8 @@ export function SchedulesPage({
   const [schedules, setSchedules] = useState<ScheduleSummary[]>([]);
   const [selected, setSelected] = useState<ScheduleDetail | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [snapshots, setSnapshots] = useState<ScheduleSnapshot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -29,9 +32,10 @@ export function SchedulesPage({
   async function loadList() {
     setLoading(true);
     try {
-      const [list, rRes] = await Promise.all([api.getSchedules(), api.getRooms()]);
+      const [list, rRes, sRes] = await Promise.all([api.getSchedules(), api.getRooms(), api.getSections()]);
       setSchedules(list);
       setRooms(rRes.rooms);
+      setSections(sRes);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load schedules.');
     } finally {
@@ -46,8 +50,12 @@ export function SchedulesPage({
   async function openSchedule(id: number) {
     setError(null);
     try {
-      const detail = await api.getScheduleDetail(id);
+      const [detail, snapshotRows] = await Promise.all([
+        api.getScheduleDetail(id),
+        api.getScheduleSnapshots(id),
+      ]);
       setSelected(detail);
+      setSnapshots(snapshotRows);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not load schedule.');
     }
@@ -114,6 +122,28 @@ export function SchedulesPage({
     });
   }
 
+  async function handleRestore(snapshot: ScheduleSnapshot) {
+    if (!selected) return;
+    if (
+      selected.status === 'published'
+      && !confirm('Restore this snapshot onto the published schedule?')
+    ) return;
+    setError(null);
+    try {
+      const res = await api.restoreScheduleSnapshot(
+        selected.id,
+        snapshot.id,
+        selected.status === 'published',
+      );
+      setNotice(res.message);
+      await openSchedule(selected.id);
+      await loadList();
+      onDataChanged?.();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not restore snapshot.');
+    }
+  }
+
   if (selected) {
     return (
       <div className="space-y-4">
@@ -171,6 +201,16 @@ export function SchedulesPage({
           </div>
         </div>
 
+        <SpreadsheetActions
+          resource="schedules"
+          scheduleId={selected.id}
+          onImported={() => {
+            void openSchedule(selected.id);
+            void loadList();
+            onDataChanged?.();
+          }}
+        />
+
         {selected.is_stale && (
           <div className="no-print flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">
             <span className="flex items-center gap-2">
@@ -198,6 +238,36 @@ export function SchedulesPage({
           </div>
         )}
 
+        {snapshots.length > 0 && (
+          <div className="no-print rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Snapshots</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Restore a saved copy of this schedule.</p>
+              </div>
+            </div>
+            <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+              {snapshots.map((snapshot) => (
+                <div key={snapshot.id} className="flex items-center justify-between gap-3 py-2 text-xs">
+                  <div>
+                    <strong className="text-slate-800 dark:text-slate-200">{snapshot.label}</strong>
+                    {snapshot.created_at && (
+                      <span className="ml-2 text-slate-400">{new Date(snapshot.created_at).toLocaleString()}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleRestore(snapshot)}
+                    className="rounded-lg border border-indigo-200 px-2.5 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-500/30 dark:text-indigo-300"
+                  >
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <TimetableGrid
           scheduleId={selected.id}
           title={selected.name}
@@ -208,6 +278,7 @@ export function SchedulesPage({
           timeSlots={selected.time_slots}
           sessions={selected.sessions}
           rooms={rooms}
+          sections={sections}
           editable
           onSessionUpdated={handleSessionUpdated}
         />

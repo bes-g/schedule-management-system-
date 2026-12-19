@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { Layout, type SoftTheme } from './components/Layout';
 import { api } from './lib/api';
+import { AnnouncementsPage } from './pages/AnnouncementsPage';
+import { AuditPage } from './pages/AuditPage';
 import { CoursesPage } from './pages/CoursesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { GeneratePage } from './pages/GeneratePage';
@@ -218,6 +220,8 @@ export default function App() {
             }}
           />
         )}
+        {activePage === 'announcements' && <AnnouncementsPage />}
+        {activePage === 'audit' && <AuditPage />}
         {activePage === 'settings' && (
           <SettingsPage
             onOpenChangePassword={() => setChangePwOpen(true)}

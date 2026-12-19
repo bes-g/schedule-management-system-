@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import type { Room, ScheduledSession, TimeSlotSummary } from '../types';
+import type { Room, ScheduledSession, Section, TimeSlotSummary } from '../types';
 
 export type ScheduleViewKind = 'section' | 'teacher' | 'room' | 'course';
 
@@ -27,6 +27,7 @@ interface TimetableGridProps {
   timeSlots?: TimeSlotSummary[];
   sessions: ScheduledSession[];
   rooms?: Room[];
+  sections?: Section[];
   editable?: boolean;
   onSessionUpdated?: (updated: ScheduledSession) => void;
 }
@@ -59,6 +60,7 @@ export function TimetableGrid({
   timeSlots = [],
   sessions,
   rooms = [],
+  sections = [],
   editable = false,
   onSessionUpdated,
 }: TimetableGridProps) {
@@ -94,7 +96,7 @@ export function TimetableGrid({
   }, [sessions]);
 
   const entityTables = useMemo(() => {
-    const groups = new Map<string, { title: string; subtitle: string; sortKey: string; items: ScheduledSession[] }>();
+    const groups = new Map<string, { title: string; subtitle: string; sortKey: string; entityId?: number; items: ScheduledSession[] }>();
 
     if (view === 'section') {
       for (const s of sessions) {
@@ -109,10 +111,12 @@ export function TimetableGrid({
         for (const secName of parts) {
           const key = `${s.year}::${secName}`;
           if (!groups.has(key)) {
+            const section = sections.find((item) => item.year === s.year && item.name === secName);
             groups.set(key, {
               title: `Year ${s.year} — Section ${secName}`,
               subtitle: `Engineering Cohort Timetable • Year ${s.year}`,
               sortKey: `${String(s.year).padStart(2, '0')}_${secName}`,
+              entityId: section?.id,
               items: [],
             });
           }
@@ -127,6 +131,7 @@ export function TimetableGrid({
             title: `Instructor: ${tname}`,
             subtitle: 'Faculty Teaching Schedule',
             sortKey: tname === 'TBA' ? 'zzz' : tname.toLowerCase(),
+            entityId: s.teacher_id || undefined,
             items: [],
           });
         }
@@ -140,6 +145,7 @@ export function TimetableGrid({
             title: `Room ${s.room_name}`,
             subtitle: `Facility Type: ${s.room_type}`,
             sortKey: `${s.room_type}_${s.room_name}`,
+            entityId: s.room_id || undefined,
             items: [],
           });
         }
@@ -165,7 +171,7 @@ export function TimetableGrid({
     return Array.from(groups.values())
       .filter((g) => !q || g.title.toLowerCase().includes(q) || g.subtitle.toLowerCase().includes(q))
       .sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  }, [sessions, view, filterText, yearFilter]);
+  }, [sessions, view, filterText, yearFilter, sections]);
 
   function openEditModal(sess: ScheduledSession) {
     setEditingSession(sess);
@@ -212,6 +218,11 @@ export function TimetableGrid({
   }
 
   const pdfSupportedView = view === 'course' ? 'section' : view;
+  const singleEntity = view === 'section' || view === 'teacher' || view === 'room'
+    ? entityTables.length === 1
+      ? entityTables[0]
+      : null
+    : null;
 
   return (
     <div className="space-y-4">
@@ -279,13 +290,13 @@ export function TimetableGrid({
 
           {scheduleId && (
             <a
-              href={api.schedulePdfUrl(scheduleId, pdfSupportedView)}
+              href={api.schedulePdfUrl(scheduleId, pdfSupportedView, singleEntity?.entityId)}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Download PDF</span>
+              <span>{singleEntity?.entityId ? 'Download This Sheet' : 'Download PDF'}</span>
             </a>
           )}
         </div>

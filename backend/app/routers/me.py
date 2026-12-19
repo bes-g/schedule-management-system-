@@ -19,6 +19,7 @@ from app.schemas import (
     TimeSlotSummary,
 )
 from app.security import require_teacher
+from app.services.schedule_state import mark_schedules_stale
 
 router = APIRouter(prefix="/api/me", tags=["teacher"])
 
@@ -67,6 +68,162 @@ def _room_out(room: Room) -> RoomOut:
         is_preset=room.is_preset,
         notes=room.notes,
     )
+
+
+@router.get("/availability")
+def get_my_availability(
+    teacher: Teacher = Depends(require_teacher),
+) -> dict[str, list[str]]:
+    """Return the signed-in teacher's saved availability map."""
+    try:
+        availability = json.loads(teacher.availability_json or "{}")
+    except json.JSONDecodeError:
+        availability = {}
+    return availability if isinstance(availability, dict) else {}
+
+
+@router.put("/availability")
+def replace_my_availability(
+    availability: dict[str, list[str]],
+    teacher: Teacher = Depends(require_teacher),
+    db: Session = Depends(get_db),
+) -> dict[str, list[str]]:
+    """Replace only the signed-in teacher's availability map."""
+    working_days = _read_setting(db, "working_days", ["mon", "tue", "wed", "thu", "fri"])
+    active_slots = db.scalars(
+        select(TimeSlot).where(TimeSlot.is_active.is_(True))
+    ).all()
+    known_slots = {slot.code for slot in active_slots}
+    cleaned: dict[str, list[str]] = {}
+    for day, slots in availability.items():
+        day_key = day.strip().lower()
+        if day_key not in working_days:
+            raise HTTPException(status_code=400, detail=f"Unknown working day '{day}'.")
+        if not isinstance(slots, list):
+            raise HTTPException(status_code=400, detail=f"Availability for '{day}' must be a list of slot codes.")
+        seen: set[str] = set()
+        cleaned_slots: list[str] = []
+        for slot_code in slots:
+            if not isinstance(slot_code, str):
+                raise HTTPException(status_code=400, detail="Slot codes must be strings.")
+            code = slot_code.strip().upper()
+            if code not in known_slots:
+                raise HTTPException(status_code=400, detail=f"Unknown slot code '{slot_code}'.")
+            if code not in seen:
+                seen.add(code)
+                cleaned_slots.append(code)
+        cleaned[day_key] = cleaned_slots
+    teacher.availability_json = json.dumps(cleaned)
+    mark_schedules_stale(db, f"Teacher '{teacher.name}' availability updated.")
+    db.commit()
+    return cleaned
+
+
+@router.get("/sessions/{session_id}/suggestions")
+def get_session_suggestions(
+    session_id: int,
+    teacher: Teacher = Depends(require_teacher),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """Return conflict-free day, slot, and room combinations without moving the session."""
+    session = db.scalar(
+        select(ScheduledSession).where(
+            ScheduledSession.id == session_id,
+            ScheduledSession.teacher_id == teacher.id,
+        )
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Scheduled session not found for this teacher.")
+
+    schedule = db.get(Schedule, session.schedule_id)
+    if not schedule:
+        raise HTTPException(status_code=404, detail="Schedule not found.")
+
+    working_days = _read_setting(db, "working_days", ["mon", "tue", "wed", "thu", "fri"])
+    try:
+        availability = json.loads(teacher.availability_json or "{}")
+    except json.JSONDecodeError:
+        availability = {}
+    if not isinstance(availability, dict):
+        availability = {}
+
+    slots = db.scalars(
+        select(TimeSlot).where(TimeSlot.is_active.is_(True)).order_by(TimeSlot.sort_order)
+    ).all()
+    rooms = db.scalars(
+        select(Room).where(
+            Room.is_active.is_(True),
+            Room.room_type == session.room_type,
+            Room.capacity >= session.student_count,
+        ).order_by(Room.name)
+    ).all()
+    others = db.scalars(
+        select(ScheduledSession).where(
+            ScheduledSession.schedule_id == schedule.id,
+            ScheduledSession.id != session_id,
+        )
+    ).all()
+
+    def minutes(value: str) -> int:
+        hour, minute = value.split(":")
+        return int(hour) * 60 + int(minute)
+
+    my_sections = {
+        link.section_name
+        for link in session.section_links
+    } or {
+        part.strip()
+        for part in session.section_label.split("&")
+        if part.strip()
+    }
+    suggestions: list[dict] = []
+    for day in working_days:
+        available_codes = availability.get(day)
+        if available_codes is not None and not isinstance(available_codes, list):
+            available_codes = None
+        for slot in slots:
+            if available_codes is not None and slot.code not in available_codes:
+                continue
+            start = minutes(slot.start_time)
+            end = minutes(slot.end_time)
+            for room in rooms:
+                clashes = False
+                for other in others:
+                    if other.day != day:
+                        continue
+                    other_start = minutes(other.start_time)
+                    other_end = minutes(other.end_time)
+                    if not (start < other_end and other_start < end):
+                        continue
+                    if other.room_name == room.name:
+                        clashes = True
+                        break
+                    if other.teacher_name == session.teacher_name and session.teacher_name != "TBA":
+                        clashes = True
+                        break
+                    other_sections = {
+                        link.section_name
+                        for link in other.section_links
+                    } or {
+                        part.strip()
+                        for part in other.section_label.split("&")
+                        if part.strip()
+                    }
+                    if other.year == session.year and my_sections & other_sections:
+                        clashes = True
+                        break
+                if not clashes:
+                    suggestions.append(
+                        {
+                            "day": day,
+                            "slot_id": slot.id,
+                            "slot_code": slot.code,
+                            "slot_label": slot.label,
+                            "room_id": room.id,
+                            "room_name": room.name,
+                        }
+                    )
+    return suggestions
 
 
 @router.get("/week", response_model=TeacherWeekResponse)

@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarRange, Clock, Lock, Moon, Sparkles, Sun } from 'lucide-react';
 import { TimetableGrid } from '../components/TimetableGrid';
-import type { PublishedSchedule } from '../types';
+import { api } from '../lib/api';
+import type { Announcement, PublishedSchedule } from '../types';
 
 interface PublicPortalPageProps {
   schedule: PublishedSchedule | null;
@@ -32,6 +33,35 @@ export function PublicPortalPage({
   onOpenLogin,
   onBackToAdmin,
 }: PublicPortalPageProps) {
+  const [mine, setMine] = useState<Announcement[]>([]);
+  const [yearFilter, setYearFilter] = useState<number>(0);
+
+  const sectionOptions = useMemo(() => {
+    const found = new Map<string, { id: number; label: string }>();
+    for (const sess of schedule?.sessions || []) {
+      const names = sess.sections?.length
+        ? sess.sections
+        : sess.section_label.split('&').map((name) => name.trim()).filter(Boolean);
+      for (const name of names) {
+        found.set(`${sess.year}:${name}`, { id: 0, label: `Year ${sess.year} — Section ${name}` });
+      }
+    }
+    return Array.from(found.entries()).map(([key, value]) => ({
+      key,
+      year: Number(key.split(':')[0]),
+      label: value.label,
+    }));
+  }, [schedule]);
+
+  useEffect(() => {
+    void api
+      .getMineAnnouncements({
+        ...(yearFilter ? { year: yearFilter } : {}),
+      })
+      .then(setMine)
+      .catch(() => setMine([]));
+  }, [yearFilter]);
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
       <header className="no-print border-b border-slate-200/80 bg-white/90 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
@@ -84,6 +114,35 @@ export function PublicPortalPage({
       </header>
 
       <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
+        {(mine.length > 0 || sectionOptions.length > 0) && (
+          <div className="no-print mb-4 space-y-2">
+            {sectionOptions.length > 0 && (
+              <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                <select
+                  value={yearFilter}
+                  onChange={(event) => {
+                    setYearFilter(Number(event.target.value));
+                  }}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                >
+                  <option value={0}>All public messages</option>
+                  {Array.from(new Set(sectionOptions.map((item) => item.year))).sort((a, b) => a - b).map((item) =>
+                    <option key={item} value={item}>Year {item}</option>
+                  )}
+                </select>
+              </div>
+            )}
+            {mine.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-200"
+              >
+                <strong>{item.title}</strong>
+                <span className="ml-2">{item.body}</span>
+              </div>
+            ))}
+          </div>
+        )}
         {loading ? (
           <div className="h-64 animate-pulse rounded-2xl bg-slate-200/70 dark:bg-slate-800/70" />
         ) : !schedule?.found ? (
