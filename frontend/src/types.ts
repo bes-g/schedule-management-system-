@@ -6,6 +6,8 @@ export type NavPage =
   | 'sections'
   | 'generate'
   | 'schedules'
+  | 'announcements'
+  | 'audit'
   | 'settings';
 
 export interface AuthStatus {
@@ -31,6 +33,15 @@ export interface TeacherChangeRequest {
 
 export interface TeacherWeek extends PublishedSchedule {
   rooms: Room[];
+}
+
+export interface ScheduleSuggestion {
+  day: string;
+  slot_id: number;
+  slot_code: string;
+  slot_label: string;
+  room_id: number;
+  room_name: string;
 }
 
 export interface TimeSlotSummary {
@@ -88,6 +99,26 @@ export interface Room {
   is_active: boolean;
   is_preset: boolean;
   notes: string | null;
+}
+
+export interface Announcement {
+  id: number;
+  title: string;
+  body: string;
+  audience: 'everyone' | 'public' | 'admin' | 'teacher' | 'year' | 'section';
+  audience_year: number | null;
+  audience_section_id: number | null;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: number;
+  actor_name: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  summary: string;
+  created_at: string;
 }
 
 export interface RoomsListResponse {
@@ -156,6 +187,23 @@ export interface ExcelCommitResponse {
   skipped_count: number;
   created_teachers: string[];
   warnings: ImportIssue[];
+}
+
+export interface SpreadsheetImportPreview {
+  total_rows: number;
+  valid_rows_count: number;
+  error_count: number;
+  errors: { row_number: number; message: string }[];
+  rows: Record<string, unknown>[];
+}
+
+export interface SpreadsheetImportResult {
+  total_rows: number;
+  imported_count: number;
+  updated_count: number;
+  skipped_count: number;
+  error_count: number;
+  errors: { row_number: number; message: string }[];
 }
 
 export interface TeacherAssignment {
@@ -247,6 +295,12 @@ export interface ScheduleDetail extends ScheduleSummary {
   lunch_window: { start?: string; end?: string; label?: string };
   time_slots: TimeSlotSummary[];
   sessions: ScheduledSession[];
+}
+
+export interface ScheduleSnapshot {
+  id: number;
+  label: string;
+  created_at: string | null;
 }
 
 export interface DiagnosticIssue {

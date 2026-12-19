@@ -126,6 +126,8 @@ def build_schedule_pdf(
     lunch_window: dict[str, str],
     sessions: list[dict[str, Any]],
     view: str = "section",
+    entity_title: str | None = None,
+    entity_subtitle: str | None = None,
 ) -> bytes:
     """Render an A4 landscape PDF with one section, teacher, or room timetable per page."""
     buf = io.BytesIO()
@@ -185,7 +187,11 @@ def build_schedule_pdf(
         alignment=1,
     )
 
-    pages = _group_sessions_for_view(sessions, view)
+    pages = (
+        [(entity_title or "Selected Entity", entity_subtitle or "Timetable", sessions)]
+        if entity_title
+        else _group_sessions_for_view(sessions, view)
+    )
     time_rows = _row_order_rows(sessions, lunch_window)
     usable_width = landscape(A4)[0] - 20 * mm
     time_col_w = 34 * mm

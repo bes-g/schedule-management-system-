@@ -20,6 +20,7 @@ from app.schemas import (
 )
 from app.security import require_admin
 from app.services.schedule_state import mark_schedules_stale
+from app.services.audit_service import record_audit
 from app.services.seed_service import reset_rooms_to_preset
 
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
@@ -157,6 +158,8 @@ def create_room(
         notes=payload.notes,
     )
     db.add(room)
+    db.flush()
+    record_audit(db, _admin.username, "create", "room", room.id, f"Created room '{name}'.")
     mark_schedules_stale(db, f"Room '{name}' added.")
     db.commit()
     db.refresh(room)
@@ -196,6 +199,7 @@ def update_room(
         room.is_active = payload.is_active
     if payload.notes is not None:
         room.notes = payload.notes
+    record_audit(db, _admin.username, "update", "room", room.id, f"Updated room '{room.name}'.")
     mark_schedules_stale(db, f"Room '{room.name}' updated.")
     db.commit()
     db.refresh(room)
@@ -222,6 +226,7 @@ def delete_room(
         raise HTTPException(status_code=404, detail="Room not found.")
     name = room.name
     db.delete(room)
+    record_audit(db, _admin.username, "delete", "room", room.id, f"Deleted room '{name}'.")
     mark_schedules_stale(db, f"Room '{name}' deleted.")
     db.commit()
     return {"message": f"Room '{name}' deleted."}

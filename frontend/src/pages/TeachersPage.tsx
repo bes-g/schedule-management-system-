@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Plus, Save, Trash2, Users } from 'lucide-react';
+import { SpreadsheetActions } from '../components/SpreadsheetActions';
 import { api, ApiError } from '../lib/api';
 import type { Course, Section, Teacher, TimeSlotSummary } from '../types';
 
@@ -178,6 +179,8 @@ export function TeachersPage({ onDataChanged }: { onDataChanged?: () => void }) 
           Add instructors, configure available days/slots and max hours/day, and assign courses & sections.
         </p>
       </div>
+
+      <SpreadsheetActions resource="teachers" onImported={() => { void load(); onDataChanged?.(); }} />
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">

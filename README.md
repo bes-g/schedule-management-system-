@@ -149,19 +149,34 @@ All mutating admin routes require the session cookie. Interactive docs are at `h
 | GET | `/api/dashboard` | Admin summary counts |
 | GET | `/api/public/schedule` | Published timetable, or `found: false` |
 | GET/POST/PATCH/DELETE | `/api/rooms` | Rooms; also `/types`, `/reset` |
+| GET | `/api/rooms/export?format=xlsx\|csv` | Download rooms |
+| POST | `/api/rooms/import/preview`, `/api/rooms/import` | Preview validation, then merge valid rows |
 | GET/POST/PATCH/DELETE | `/api/courses` | Curriculum |
 | POST | `/api/courses/import/preview` | Validate an upload |
 | POST | `/api/courses/import/commit` | Merge or replace |
 | GET | `/api/courses/export` | Download `.xlsx` |
 | GET/POST/PATCH/DELETE | `/api/teachers` | Instructors; `PUT /{id}/assignments` |
+| GET | `/api/teachers/export?format=xlsx\|csv` | Download teachers |
+| POST | `/api/teachers/import/preview`, `/api/teachers/import` | Preview validation, then merge valid rows |
 | GET/POST/PATCH/DELETE | `/api/sections` | Cohorts; `PUT /combine-groups` |
+| GET | `/api/sections/export?format=xlsx\|csv` | Download sections |
+| POST | `/api/sections/import/preview`, `/api/sections/import` | Preview validation, then merge valid rows |
+| GET/POST/DELETE | `/api/announcements` | Admin announcement create, list, and delete |
+| GET | `/api/announcements/mine?year=&section_id=` | Audience-filtered banners for the current caller |
+| GET | `/api/audit?entity_type=` | Admin audit log, newest first |
+| GET/PUT | `/api/me/availability` | Signed-in teacher reads or replaces only their own availability |
+| GET | `/api/me/sessions/{session_id}/suggestions` | Conflict-free room/slot suggestions for that teacher's session |
+| GET | `/api/schedules/{id}/snapshots` | List saved copies for one schedule |
+| POST | `/api/schedules/{id}/snapshots/{snapshot_id}/restore` | Restore a snapshot, with `confirm: true` for published schedules |
 | GET/PUT | `/api/settings` | General settings and ECTS; slot create, patch, delete, reset |
 | GET | `/api/schedules` | Saved timetables |
 | POST | `/api/schedules/generate` | Run CP-SAT and save |
 | GET/DELETE | `/api/schedules/{id}` | Detail or delete |
 | POST | `/api/schedules/{id}/publish` | Publish, unpublish the previous one |
 | PATCH | `/api/schedules/{id}/sessions/{session_id}` | Move, lock, or unlock with clash checks |
-| GET | `/api/schedules/{id}/pdf?view=section\|teacher\|room` | A4 PDF |
+| GET | `/api/schedules/{id}/export?format=xlsx\|csv` | Download that schedule's sessions |
+| POST | `/api/schedules/{id}/import/preview`, `/api/schedules/{id}/import` | Preview validation, then merge sessions into that schedule only |
+| GET | `/api/schedules/{id}/pdf?view=section\|teacher\|room&section_id=...&teacher_id=...&room_id=...` | Full or single-entity A4 PDF |
 
 ## Run it (Windows)
 
@@ -240,7 +255,7 @@ cd backend
 | File | What it checks |
 | --- | --- |
 | `tests/test_phase1.py` | Excel cleanup, 79 courses, 11 rooms, 6 slots, 18 sections, 3 teachers, idempotent re-seed, health, login, dashboard auth, password change |
-| `tests/test_full_system.py` | Semester 2 generation is clash-free, combined vs split Year 1 courses, public portal, PDF bytes for section/teacher/room views, teacher double-booking and 4-hour slot conflicts, capacity and drawing-room diagnostics, slot duration rules, section edits preserving snapshots, Excel preview/merge/export, Semester 1 generation and the legacy schedule PDF |
+| `tests/test_full_system.py` | Semester 2 generation is clash-free, combined vs split Year 1 courses, public portal, PDF bytes for section/teacher/room views, teacher double-booking and 4-hour slot conflicts, capacity and drawing-room diagnostics, slot duration rules, section edits preserving snapshots, Excel preview/merge/export, CSV/XLSX imports and exports, schedule-scoped session merge, Semester 1 generation and the legacy schedule PDF |
 
 Login UI logic, separate from pytest:
 

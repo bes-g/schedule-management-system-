@@ -426,3 +426,31 @@ class PublishedScheduleResponse(BaseModel):
     time_slots: list[TimeSlotSummary] = Field(default_factory=list)
     lunch_window: dict[str, str] = Field(default_factory=dict)
     sessions: list[PublishedSessionOut] = Field(default_factory=list)
+
+
+class AnnouncementCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=160)
+    body: str = Field(..., min_length=1, max_length=5000)
+    audience: Literal["everyone", "public", "admin", "teacher", "year", "section"]
+    year: int | None = Field(default=None, ge=1, le=7)
+    section_id: int | None = Field(default=None, gt=0)
+
+
+class AnnouncementOut(BaseModel):
+    id: int
+    title: str
+    body: str
+    audience: str
+    audience_year: int | None = None
+    audience_section_id: int | None = None
+    created_at: datetime
+
+
+class AuditLogOut(BaseModel):
+    id: int
+    actor_name: str
+    action: str
+    entity_type: str
+    entity_id: str
+    summary: str
+    created_at: datetime

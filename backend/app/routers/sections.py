@@ -16,6 +16,7 @@ from app.schemas import (
 )
 from app.security import require_admin
 from app.services.schedule_state import mark_schedules_stale
+from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/api/sections", tags=["sections"])
 
@@ -77,6 +78,8 @@ def create_section(
         sort_order=max_order + 1,
     )
     db.add(sec)
+    db.flush()
+    record_audit(db, _admin.username, "create", "section", sec.id, f"Added Year {sec.year} section '{sec.name}'.")
     stale_count = mark_schedules_stale(
         db, f"Section '{name}' added to Year {payload.year}. Regenerate to include it."
     )
@@ -114,6 +117,7 @@ def update_section(
         sec.student_count = payload.student_count
     if payload.is_active is not None:
         sec.is_active = payload.is_active
+    record_audit(db, _admin.username, "update", "section", sec.id, f"Updated Year {sec.year} section '{sec.name}'.")
 
     stale_count = mark_schedules_stale(
         db, f"Year {sec.year} section '{sec.name}' updated. Regenerate to apply changes."
@@ -134,7 +138,9 @@ def delete_section(
     if not sec:
         raise HTTPException(status_code=404, detail="Section not found.")
     label = f"Year {sec.year} Section {sec.name}"
+    section_id = sec.id
     db.delete(sec)
+    record_audit(db, _admin.username, "delete", "section", section_id, f"Deleted {label}.")
     stale_count = mark_schedules_stale(
         db, f"{label} deleted. Saved schedules remain viewable; regenerate for an updated timetable."
     )

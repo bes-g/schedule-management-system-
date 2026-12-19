@@ -20,6 +20,7 @@ from app.schemas import (
 )
 from app.security import hash_password, require_admin
 from app.services.schedule_state import mark_schedules_stale
+from app.services.audit_service import record_audit
 from app.services.seed_service import DEFAULT_TEACHER_AVAILABILITY
 
 router = APIRouter(prefix="/api/teachers", tags=["teachers"])
@@ -135,6 +136,7 @@ def create_teacher(
     )
     db.add(teacher)
     db.flush()
+    record_audit(db, _admin.username, "create", "teacher", teacher.id, f"Created teacher '{name}'.")
 
     if payload.assignments:
         _sync_teacher_assignments(db, teacher, payload.assignments)
@@ -185,6 +187,7 @@ def update_teacher(
         teacher.is_active = payload.is_active
     if payload.notes is not None:
         teacher.notes = payload.notes
+    record_audit(db, _admin.username, "update", "teacher", teacher.id, f"Updated teacher '{teacher.name}'.")
 
     mark_schedules_stale(db, f"Teacher '{teacher.name}' settings updated.")
     db.commit()
@@ -219,10 +222,12 @@ def delete_teacher(
     if not teacher:
         raise HTTPException(status_code=404, detail="Teacher not found.")
     name = teacher.name
+    teacher_id = teacher.id
     db.query(CourseAssignment).filter(CourseAssignment.teacher_id == teacher_id).update(
         {CourseAssignment.teacher_id: None}
     )
     db.delete(teacher)
+    record_audit(db, _admin.username, "delete", "teacher", teacher_id, f"Deleted teacher '{name}'.")
     mark_schedules_stale(db, f"Teacher '{name}' removed.")
     db.commit()
     return {"message": f"Deleted teacher '{name}'."}

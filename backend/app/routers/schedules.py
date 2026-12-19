@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -16,8 +17,11 @@ from app.models import (
     AppSetting,
     Room,
     Schedule,
+    ScheduleSnapshot,
+    Section,
     ScheduledSession,
     ScheduledSessionSection,
+    Teacher,
     TimeSlot,
 )
 from app.security import require_admin
@@ -28,6 +32,7 @@ from app.services.optimizer_service import (
 )
 from app.services.pdf_service import build_schedule_pdf
 from app.services.seed_service import DEFAULT_LUNCH_WINDOW, DEFAULT_WORKING_DAYS
+from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/api/schedules", tags=["schedules"])
 
@@ -48,6 +53,10 @@ class SessionMoveRequest(BaseModel):
     slot_id: int
     room_id: int | None = None
     is_locked: bool | None = None
+
+
+class RestoreSnapshotRequest(BaseModel):
+    confirm: bool = False
 
 
 def _read_setting(db: Session, key: str, fallback: Any) -> Any:
@@ -103,6 +112,52 @@ def _schedule_summary_dict(s: Schedule) -> dict[str, Any]:
         "created_at": s.created_at.isoformat() if s.created_at else None,
         "updated_at": s.updated_at.isoformat() if s.updated_at else None,
     }
+
+
+def _snapshot_schedule(db: Session, schedule: Schedule, label: str) -> ScheduleSnapshot:
+    sessions = db.scalars(
+        select(ScheduledSession)
+        .where(ScheduledSession.schedule_id == schedule.id)
+        .options(selectinload(ScheduledSession.section_links))
+        .order_by(ScheduledSession.id)
+    ).all()
+    payload = []
+    for sess in sessions:
+        payload.append(
+            {
+                "course_id": sess.course_id,
+                "teacher_id": sess.teacher_id,
+                "room_id": sess.room_id,
+                "time_slot_id": sess.time_slot_id,
+                "day": sess.day,
+                "is_locked": sess.is_locked,
+                "course_code": sess.course_code,
+                "course_title": sess.course_title,
+                "course_color": sess.course_color,
+                "room_name": sess.room_name,
+                "room_type": sess.room_type,
+                "teacher_name": sess.teacher_name,
+                "slot_code": sess.slot_code,
+                "slot_label": sess.slot_label,
+                "start_time": sess.start_time,
+                "end_time": sess.end_time,
+                "year": sess.year,
+                "section_label": sess.section_label,
+                "student_count": sess.student_count,
+                "sections": [
+                    {"section_id": link.section_id, "section_name": link.section_name, "year": link.year}
+                    for link in sess.section_links
+                ],
+            }
+        )
+    snapshot = ScheduleSnapshot(
+        schedule_id=schedule.id,
+        label=label,
+        sessions_json=json.dumps(payload),
+    )
+    db.add(snapshot)
+    db.flush()
+    return snapshot
 
 
 @router.get("")
@@ -184,6 +239,14 @@ def generate_schedule(
         outcome=outcome,
         publish=payload.publish,
     )
+    record_audit(
+        db,
+        _admin.username,
+        "generate",
+        "schedule",
+        saved.id,
+        f"Generated schedule '{saved.name}'.",
+    )
 
     # Mark onboarding setup completed once admin generates a valid schedule
     setup_row = db.get(AppSetting, "setup_status")
@@ -259,8 +322,10 @@ def publish_schedule(
     sched = db.get(Schedule, schedule_id)
     if not sched:
         raise HTTPException(status_code=404, detail="Schedule not found.")
+    _snapshot_schedule(db, sched, "Before publish")
     db.query(Schedule).filter(Schedule.status == "published").update({Schedule.status: "draft"})
     sched.status = "published"
+    record_audit(db, _admin.username, "publish", "schedule", schedule_id, f"Published schedule '{sched.name}'.")
     db.commit()
     return {"message": f"Schedule '{sched.name}' is now published."}
 
@@ -338,6 +403,10 @@ def update_scheduled_session(
     if clashes:
         raise HTTPException(status_code=409, detail=" ".join(clashes))
 
+    sched = db.get(Schedule, schedule_id)
+    if sched:
+        _snapshot_schedule(db, sched, f"Before move of {sess.course_code}")
+
     sess.day = payload.day
     sess.time_slot_id = slot.id
     sess.slot_code = slot.code
@@ -350,9 +419,120 @@ def update_scheduled_session(
     if payload.is_locked is not None:
         sess.is_locked = payload.is_locked
 
+    record_audit(
+        db,
+        _admin.username,
+        "move",
+        "session",
+        sess.id,
+        f"Moved session {sess.course_code} on schedule {schedule_id} to {payload.day} slot {slot.code} room {room_name}.",
+    )
     db.commit()
     db.refresh(sess)
     return _session_to_dict(sess)
+
+
+@router.get("/{schedule_id}/snapshots")
+def list_schedule_snapshots(
+    schedule_id: int,
+    _admin: AdminAccount = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    if not db.get(Schedule, schedule_id):
+        raise HTTPException(status_code=404, detail="Schedule not found.")
+    snapshots = db.scalars(
+        select(ScheduleSnapshot)
+        .where(ScheduleSnapshot.schedule_id == schedule_id)
+        .order_by(ScheduleSnapshot.created_at.desc(), ScheduleSnapshot.id.desc())
+    ).all()
+    return [
+        {
+            "id": item.id,
+            "label": item.label,
+            "created_at": item.created_at.isoformat() if item.created_at else None,
+        }
+        for item in snapshots
+    ]
+
+
+@router.post("/{schedule_id}/snapshots/{snapshot_id}/restore")
+def restore_schedule_snapshot(
+    schedule_id: int,
+    snapshot_id: int,
+    payload: RestoreSnapshotRequest,
+    _admin: AdminAccount = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    schedule = db.get(Schedule, schedule_id)
+    if not schedule:
+        raise HTTPException(status_code=404, detail="Schedule not found.")
+    if schedule.status == "published" and not payload.confirm:
+        raise HTTPException(status_code=400, detail="confirm=true is required to restore a published schedule.")
+    snapshot = db.scalar(
+        select(ScheduleSnapshot).where(
+            ScheduleSnapshot.id == snapshot_id,
+            ScheduleSnapshot.schedule_id == schedule_id,
+        )
+    )
+    if not snapshot:
+        raise HTTPException(status_code=404, detail="Snapshot not found for this schedule.")
+
+    _snapshot_schedule(db, schedule, "Before restore")
+    db.query(ScheduledSession).filter(ScheduledSession.schedule_id == schedule_id).delete(
+        synchronize_session=False
+    )
+    db.flush()
+
+    try:
+        saved_sessions = json.loads(snapshot.sessions_json)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=500, detail="Snapshot data is invalid.")
+
+    for item in saved_sessions:
+        session = ScheduledSession(
+            schedule_id=schedule_id,
+            course_id=item.get("course_id"),
+            teacher_id=item.get("teacher_id"),
+            room_id=item.get("room_id"),
+            time_slot_id=item.get("time_slot_id"),
+            day=item["day"],
+            is_locked=item["is_locked"],
+            course_code=item["course_code"],
+            course_title=item["course_title"],
+            course_color=item["course_color"],
+            room_name=item["room_name"],
+            room_type=item["room_type"],
+            teacher_name=item["teacher_name"],
+            slot_code=item["slot_code"],
+            slot_label=item["slot_label"],
+            start_time=item["start_time"],
+            end_time=item["end_time"],
+            year=item["year"],
+            section_label=item["section_label"],
+            student_count=item["student_count"],
+        )
+        db.add(session)
+        db.flush()
+        for section in item.get("sections", []):
+            db.add(
+                ScheduledSessionSection(
+                    session_id=session.id,
+                    section_id=section.get("section_id"),
+                    section_name=section["section_name"],
+                    year=section["year"],
+                )
+            )
+
+    record_audit(
+        db,
+        _admin.username,
+        "restore",
+        "schedule",
+        schedule_id,
+        f"Restored schedule '{schedule.name}' from snapshot {snapshot_id}.",
+    )
+    db.commit()
+    return {"message": f"Restored snapshot {snapshot_id} onto schedule '{schedule.name}'.", "snapshot_id": snapshot_id}
 
 
 @router.delete("/{schedule_id}")
@@ -367,6 +547,7 @@ def delete_schedule(
         raise HTTPException(status_code=404, detail="Schedule not found.")
     name = sched.name
     db.delete(sched)
+    record_audit(db, _admin.username, "delete", "schedule", schedule_id, f"Deleted schedule '{name}'.")
     db.commit()
     return {"message": f"Deleted schedule '{name}'."}
 
@@ -375,24 +556,81 @@ def delete_schedule(
 def download_schedule_pdf(
     schedule_id: int,
     view: str = "section",
+    section_id: int | None = None,
+    teacher_id: int | None = None,
+    room_id: int | None = None,
     _admin: AdminAccount = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> Response:
     """Export any saved schedule view (section, teacher, or room) as an A4 landscape PDF."""
     if view not in ("section", "teacher", "room"):
         raise HTTPException(status_code=400, detail="PDF view must be 'section', 'teacher', or 'room'.")
+    ids = {
+        "section": section_id,
+        "teacher": teacher_id,
+        "room": room_id,
+    }
+    supplied = [name for name, value in ids.items() if value is not None]
+    if len(supplied) > 1:
+        raise HTTPException(status_code=400, detail="Provide only the id matching the selected PDF view.")
+    if supplied and supplied[0] != view:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{supplied[0]}_id cannot be used with the '{view}' view.",
+        )
 
     detail = get_schedule_detail(schedule_id, _admin=_admin, db=db)
+    sessions = detail["sessions"]
+    entity_title: str | None = None
+    entity_subtitle: str | None = None
+    filename_name = view
+
+    if section_id is not None:
+        section = db.get(Section, section_id)
+        if not section:
+            raise HTTPException(status_code=404, detail="Section not found.")
+        section_name = section.name
+        section_sessions = []
+        for sess in sessions:
+            section_names = sess.get("sections") or [
+                part.strip() for part in sess["section_label"].split("&") if part.strip()
+            ]
+            if sess["year"] == section.year and section_name in section_names:
+                section_sessions.append(sess)
+        sessions = section_sessions
+        entity_title = f"Year {section.year} — Section {section_name}"
+        entity_subtitle = f"Cohort Timetable • Year {section.year}"
+        filename_name = f"year-{section.year}-section-{section_name}"
+    elif teacher_id is not None:
+        teacher = db.get(Teacher, teacher_id)
+        if not teacher:
+            raise HTTPException(status_code=404, detail="Teacher not found.")
+        sessions = [sess for sess in sessions if sess.get("teacher_id") == teacher_id]
+        entity_title = f"Instructor: {teacher.name}"
+        entity_subtitle = "Faculty Teaching Schedule"
+        filename_name = teacher.name
+    elif room_id is not None:
+        room = db.get(Room, room_id)
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found.")
+        sessions = [sess for sess in sessions if sess.get("room_id") == room_id]
+        entity_title = f"Room {room.name}"
+        entity_subtitle = f"Room Type: {room.room_type.title()}"
+        filename_name = room.name
+
     pdf_bytes = build_schedule_pdf(
         schedule_name=detail["name"],
         academic_year=detail["academic_year"],
         semester=detail["semester"],
         working_days=detail["working_days"],
         lunch_window=detail["lunch_window"],
-        sessions=detail["sessions"],
+        sessions=sessions,
         view=view,
+        entity_title=entity_title,
+        entity_subtitle=entity_subtitle,
     )
-    filename = f"schedule_{schedule_id}_{view}.pdf"
+    clean_name = re.sub(r"[^a-z0-9]+", "-", filename_name.lower()).strip("-") or view
+    filename = f"schedule_{schedule_id}_{clean_name}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

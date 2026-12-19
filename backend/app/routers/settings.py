@@ -19,6 +19,7 @@ from app.schemas import (
     TimeSlotUpdate,
 )
 from app.security import require_admin
+from app.services.audit_service import record_audit
 from app.services.schedule_state import mark_schedules_stale
 from app.services.seed_service import (
     DEFAULT_ECTS_MAPPING,
@@ -160,6 +161,7 @@ def update_general_settings(
         setup["completed"] = payload.setup_completed
         _write_json_setting(db, "setup_status", setup)
 
+    record_audit(db, _admin.username, "update", "settings", "general", "Updated general scheduling settings.")
     mark_schedules_stale(db, "Working days or academic term settings changed.")
     db.commit()
     return get_settings(_admin=_admin, db=db)
@@ -189,6 +191,7 @@ def update_ects_mapping(
         }
 
     _write_json_setting(db, "ects_mapping", cleaned)
+    record_audit(db, _admin.username, "update", "settings", "ects", "Updated ECTS mapping.")
     mark_schedules_stale(db, "ECTS-to-hours mapping updated.")
     db.commit()
     return get_settings(_admin=_admin, db=db)
@@ -217,6 +220,7 @@ def create_time_slot(
         sort_order=payload.sort_order,
     )
     db.add(slot)
+    record_audit(db, _admin.username, "create", "time_slot", slot.id, f"Created time slot '{code}'.")
     mark_schedules_stale(db, f"Time slot '{code}' added.")
     db.commit()
     db.refresh(slot)
@@ -258,6 +262,7 @@ def update_time_slot(
         slot.sort_order = payload.sort_order
 
     mark_schedules_stale(db, f"Time slot '{slot.code}' modified.")
+    record_audit(db, _admin.username, "update", "time_slot", slot.id, f"Updated time slot '{slot.code}'.")
     db.commit()
     db.refresh(slot)
     return _slot_to_summary(slot)
@@ -275,6 +280,7 @@ def delete_time_slot(
         raise HTTPException(status_code=404, detail="Time slot not found.")
     code = slot.code
     db.delete(slot)
+    record_audit(db, _admin.username, "delete", "time_slot", slot_id, f"Deleted time slot '{code}'.")
     mark_schedules_stale(db, f"Time slot '{code}' removed.")
     db.commit()
     return {"message": f"Deleted time slot '{code}'."}
@@ -305,6 +311,7 @@ def reset_time_slots(
     _write_json_setting(db, "ects_mapping", DEFAULT_ECTS_MAPPING)
     _write_json_setting(db, "working_days", DEFAULT_WORKING_DAYS)
     _write_json_setting(db, "lunch_window", DEFAULT_LUNCH_WINDOW)
+    record_audit(db, _admin.username, "reset", "settings", "time_slots", "Reset time slots to defaults.")
     mark_schedules_stale(db, "Time slots and ECTS mapping reset to defaults.")
     db.commit()
     return get_settings(_admin=_admin, db=db)
