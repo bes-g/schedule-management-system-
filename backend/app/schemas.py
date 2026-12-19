@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # --- Auth ---
@@ -22,6 +22,16 @@ class ChangePasswordRequest(BaseModel):
 class AuthStatusResponse(BaseModel):
     authenticated: bool
     username: str | None = None
+    role: Literal["admin", "teacher"] | None = None
+
+
+class TeacherLoginRequest(BaseModel):
+    teacher_name: str = Field(..., min_length=1, max_length=128)
+    password: str = Field(..., min_length=1)
+
+
+class TeacherPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=4, max_length=128)
 
 
 # --- Time Slots & Settings ---
@@ -340,6 +350,9 @@ class DashboardSummaryResponse(BaseModel):
 
 class PublishedSessionOut(BaseModel):
     id: int
+    teacher_id: int | None = None
+    room_id: int | None = None
+    time_slot_id: int | None = None
     day: str
     slot_code: str
     slot_label: str
@@ -355,6 +368,51 @@ class PublishedSessionOut(BaseModel):
     section_label: str
     student_count: int
     is_locked: bool = False
+
+
+class TeacherWeekResponse(BaseModel):
+    found: bool
+    schedule_id: int | None = None
+    name: str | None = None
+    academic_year: int | None = None
+    semester: int | None = None
+    working_days: list[str] = Field(default_factory=list)
+    time_slots: list[TimeSlotSummary] = Field(default_factory=list)
+    lunch_window: dict[str, str] = Field(default_factory=dict)
+    sessions: list[PublishedSessionOut] = Field(default_factory=list)
+    rooms: list[RoomOut] = Field(default_factory=list)
+
+
+class ChangeRequestCreate(BaseModel):
+    session_id: int = Field(..., gt=0)
+    request_type: Literal["reschedule", "swap_room", "cancel", "makeup"]
+    reason: str = Field(..., min_length=1, max_length=2000)
+    target_day: str | None = Field(default=None, min_length=1, max_length=16)
+    target_time_slot_id: int | None = Field(default=None, gt=0)
+    target_room_id: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def validate_request(self) -> "ChangeRequestCreate":
+        if not self.reason.strip():
+            raise ValueError("A reason is required.")
+        if self.request_type != "cancel" and not all(
+            (self.target_day, self.target_time_slot_id, self.target_room_id)
+        ):
+            raise ValueError("A target day, time slot, and room are required.")
+        return self
+
+
+class ChangeRequestOut(BaseModel):
+    id: int
+    teacher_id: int
+    session_id: int
+    request_type: str
+    reason: str
+    target_day: str | None
+    target_time_slot_id: int | None
+    target_room_id: int | None
+    status: str
+    created_at: datetime
 
 
 class PublishedScheduleResponse(BaseModel):

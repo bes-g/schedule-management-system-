@@ -10,7 +10,7 @@ import {
 } from './loginAuth';
 
 interface LoginPageProps {
-  onSuccess: () => void | Promise<void>;
+  onSuccess: (role: 'admin' | 'teacher') => void | Promise<void>;
   onViewPublic: () => void;
 }
 
@@ -74,6 +74,8 @@ export function LoginPage({ onSuccess, onViewPublic }: LoginPageProps) {
   const spId = `cs-sp-${uid}`;
 
   const [password, setPassword] = useState('');
+  const [teacherName, setTeacherName] = useState('');
+  const [loginMode, setLoginMode] = useState<'admin' | 'teacher'>('admin');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
@@ -332,11 +334,17 @@ export function LoginPage({ onSuccess, onViewPublic }: LoginPageProps) {
       inputRef.current?.focus();
       return;
     }
+    if (loginMode === 'teacher' && !teacherName.trim()) {
+      setStatusKind('error');
+      setStatusMessage('Enter your teacher name to continue.');
+      return;
+    }
 
     setSubmitting(true);
     const result = await executeLoginAttempt({
       password,
-      loginRequest: (pw) => api.login(pw),
+      loginRequest: (pw) =>
+        loginMode === 'teacher' ? api.loginTeacher(teacherName.trim(), pw) : api.login(pw),
       onChecking: () => {
         setStatusKind('neutral');
         setStatusMessage(CHECKING_MESSAGE);
@@ -355,7 +363,7 @@ export function LoginPage({ onSuccess, onViewPublic }: LoginPageProps) {
 
     if (result.ok) {
       setPassword('');
-      await onSuccess();
+      await onSuccess(loginMode);
       if (mountedRef.current) {
         setSubmitting(false);
       }
@@ -511,8 +519,30 @@ export function LoginPage({ onSuccess, onViewPublic }: LoginPageProps) {
 
       <main className={`${styles.card} ${shaking ? styles.cardShake : ''}`}>
         <h1 className={styles.title}>Welcome back.</h1>
-        <p className={styles.sub}>Sign in to manage rooms, teachers, and timetables.</p>
+        <p className={styles.sub}>
+          {loginMode === 'admin'
+            ? 'Sign in to manage rooms, teachers, and timetables.'
+            : 'Sign in to view your teaching week and request a schedule change.'}
+        </p>
         <form onSubmit={handleSubmit} noValidate>
+          {loginMode === 'teacher' && (
+            <>
+              <label className={styles.label} htmlFor="teacher-name">
+                Teacher name
+              </label>
+              <div className={styles.field}>
+                <input
+                  id="teacher-name"
+                  className={styles.input}
+                  type="text"
+                  autoComplete="username"
+                  placeholder="Enter your teacher name"
+                  value={teacherName}
+                  onChange={(e) => setTeacherName(e.target.value)}
+                />
+              </div>
+            </>
+          )}
           <label className={styles.label} htmlFor="pw">
             Password
           </label>
@@ -523,7 +553,7 @@ export function LoginPage({ onSuccess, onViewPublic }: LoginPageProps) {
               className={styles.input}
               type={vis.inputType}
               autoComplete="current-password"
-              placeholder="Enter the admin password"
+              placeholder={loginMode === 'admin' ? 'Enter the admin password' : 'Enter your teacher password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -547,6 +577,17 @@ export function LoginPage({ onSuccess, onViewPublic }: LoginPageProps) {
             {statusMessage}
           </div>
         </form>
+        <button
+          type="button"
+          className={styles.alt}
+          onClick={() => {
+            setLoginMode((mode) => (mode === 'admin' ? 'teacher' : 'admin'));
+            setPassword('');
+            setStatusMessage('');
+          }}
+        >
+          {loginMode === 'admin' ? 'Teacher sign in' : 'Administrator sign in'}
+        </button>
         <a
           className={styles.alt}
           href="#view"

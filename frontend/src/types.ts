@@ -11,6 +11,26 @@ export type NavPage =
 export interface AuthStatus {
   authenticated: boolean;
   username: string | null;
+  role?: 'admin' | 'teacher' | null;
+}
+
+export type ChangeRequestType = 'reschedule' | 'swap_room' | 'cancel' | 'makeup';
+
+export interface TeacherChangeRequest {
+  id: number;
+  teacher_id: number;
+  session_id: number;
+  request_type: ChangeRequestType;
+  reason: string;
+  target_day: string | null;
+  target_time_slot_id: number | null;
+  target_room_id: number | null;
+  status: string;
+  created_at: string;
+}
+
+export interface TeacherWeek extends PublishedSchedule {
+  rooms: Room[];
 }
 
 export interface TimeSlotSummary {
